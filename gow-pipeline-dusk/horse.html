@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Arabian Horse · Chakravyuha</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 44%,#74685a,#393636 59%,#19191b);color:#fff6e6;font:14px system-ui;height:100dvh;display:flex;flex-direction:column}
+header,footer,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{padding:22px 4vw 0}
+small{letter-spacing:3px;font-size:10px;color:#efc998}
+h1{font:normal clamp(25px,4vw,46px) Georgia;margin:4px 0}
+main{flex:1;min-height:0;display:grid;place-items:center;position:relative}
+canvas{position:absolute;width:100%;height:100%;cursor:grab}
+canvas:active{cursor:grabbing}
+section{width:min(690px,95%);margin:auto;background:#171619eb;border:1px solid #ffffff30;border-radius:18px;padding:12px}
+button,select{font:inherit;background:#ffffff0b;color:inherit;border:1px solid #ffffff22;border-radius:9px;padding:10px;cursor:pointer}
+option{color:black}
+button:hover{background:#ffffff22}
+button[aria-pressed=true]{background:#efd09f;color:#241b13}
+nav button{flex:1}
+.row{margin-top:10px;font-variant-numeric:tabular-nums}
+input{flex:1;min-width:20px;accent-color:#efd09f}
+footer{padding:12px 4vw;font-size:12px;color:#dfd6c9}
+a{color:inherit}
+@media(max-width:560px){nav{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}footer{font-size:10px}button,select{padding:8px}.row{font-size:12px}}
+.views{text-align:right} @media(max-width:680px){.views{display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px}header{padding-top:9px}}
+</style>
+<header><div><small>CHAKRAVYUHA</small><h1>Arabian Horse</h1></div><div class="views"><button id="original">Original</button> <button id="enhanced">Enhanced</button> <button id="face">Face</button> <button id="reset">Reset view</button></div></header>
+<main><span id="status">Loading horse…</span></main>
+<section><nav aria-label="Animations"></nav>
+<div class="row"><button id="play">Pause</button><input type="range" aria-label="Animation position" min="0" max="1" step=".001" value="0"><output>0.00 / 0.00 s</output>
+<select aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div></section>
+<footer><span>Drag to orbit · Scroll or pinch to zoom</span><span><a href="https://vinish.dev/free-3d-models/horses">vinish.dev</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
+<script type="module" src="./horse.mjs"></script></html>

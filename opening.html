@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-film="opening">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/chakra.svg" />
+    <title>The Thirteenth Day · Chakravyuha</title>
+    <link rel="stylesheet" href="/promise/player.css" />
+  </head>
+  <body>
+    <main>
+      <div id="stage">
+        <canvas aria-label="Chakravyuha, The Thirteenth Day"></canvas>
+        <div id="mainTitle">Chakravyuha</div>
+        <div id="subtitles" hidden><span></span></div>
+      </div>
+      <section aria-label="Playback controls">
+        <button id="play" disabled>Loading…</button>
+        <input id="seek" type="range" min="0" max="60.953" step="0.001" value="0" aria-label="Shot time" />
+        <output id="elapsed">0.00 / 61</output>
+        <label id="cast"
+          >Abhimanyu
+          <select id="voice" aria-label="Abhimanyu’s voice" disabled></select>
+        </label>
+        <button id="mute">Mute</button>
+        <button id="cc" aria-label="English subtitles" aria-pressed="true">CC</button>
+        <button id="full">Fullscreen</button>
+      </section>
+    </main>
+    <script type="module" src="/promise/player.js"></script>
+  </body>
+</html>

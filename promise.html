@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/chakra.svg" />
+    <title>Bhima’s Promise · Chakravyuha</title>
+    <link rel="stylesheet" href="/promise/player.css" />
+  </head>
+  <body>
+    <main>
+      <div id="stage">
+        <canvas aria-label="Bhima reaches out to Abhimanyu on the field of Kurukshetra"></canvas>
+        <div id="subtitles" hidden><span></span></div>
+      </div>
+      <section aria-label="Playback controls">
+        <button id="play" disabled>Loading…</button>
+        <input id="seek" type="range" min="0" max="6" step="0.001" value="0" aria-label="Shot time" />
+        <output id="elapsed">0.00 / 6</output>
+        <button
+          id="lock"
+          aria-pressed="false"
+          title="Hold the camera still to review the character animation"
+        >
+          Lock camera
+        </button>
+        <button id="mute">Mute</button>
+        <button id="cc" aria-label="English subtitles" aria-pressed="true">CC</button>
+        <button id="full">Fullscreen</button>
+      </section>
+    </main>
+    <script type="module" src="/promise/player.js"></script>
+  </body>
+</html>

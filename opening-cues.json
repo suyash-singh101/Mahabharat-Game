@@ -1,0 +1,89 @@
+{
+  "duration": 60.95270833333333,
+  "cues": [
+    {
+      "shot": "court",
+      "role": "Dhritarashtra",
+      "line": "Sanjaya… why are you silent?",
+      "start": 1.55,
+      "end": 3.7294166666666664
+    },
+    {
+      "shot": "king",
+      "role": "Dhritarashtra",
+      "line": "Drona told me only Arjuna could break that formation.",
+      "start": 4.329416666666666,
+      "end": 9.640374999999999
+    },
+    {
+      "shot": "witness",
+      "role": "Sanjaya",
+      "line": "Your Majesty, Arjuna was fighting at the far end of the battlefield.",
+      "start": 10.490374999999998,
+      "end": 14.855416666666665
+    },
+    {
+      "shot": "spiral",
+      "role": "Sanjaya",
+      "line": "That was when Drona formed the Chakravyuha.",
+      "start": 15.335416666666665,
+      "end": 18.641166666666667
+    },
+    {
+      "shot": "rings",
+      "role": "Sanjaya",
+      "line": "Rank upon rank… and an entrance that never stood still.",
+      "start": 19.091166666666666,
+      "end": 24.337291666666665
+    },
+    {
+      "shot": "king",
+      "role": "Dhritarashtra",
+      "line": "Then tell me, Sanjaya… who went in?",
+      "start": 25.137291666666666,
+      "end": 27.9325
+    },
+    {
+      "shot": "reveal",
+      "role": "Sanjaya",
+      "line": "Arjuna’s son, my king. Abhimanyu.",
+      "start": 28.9525,
+      "end": 32.10458333333333
+    },
+    {
+      "shot": "face",
+      "role": "Abhimanyu",
+      "line": "Uncle, my father taught me how to enter this formation.",
+      "start": 32.80458333333333,
+      "end": 36.71745833333333
+    },
+    {
+      "shot": "profile",
+      "role": "Abhimanyu",
+      "line": "But if I find myself alone inside… I don’t know how to get out.",
+      "start": 37.11745833333333,
+      "end": 43.25675
+    },
+    {
+      "shot": "gate",
+      "role": "Sanjaya",
+      "line": "Bhima promised he would be right behind him.",
+      "start": 44.28675,
+      "end": 48.82391666666666
+    },
+    {
+      "shot": "resolve",
+      "role": "Abhimanyu",
+      "line": "Then follow me. I’ll clear a path.",
+      "start": 49.55391666666666,
+      "end": 53.03874999999999
+    },
+    {
+      "shot": "advance",
+      "role": "Sanjaya",
+      "line": "And in that moment… the formation opened.",
+      "start": 53.53874999999999,
+      "end": 56.65270833333333
+    }
+  ]
+}

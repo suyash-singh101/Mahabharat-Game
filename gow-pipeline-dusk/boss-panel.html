@@ -1,0 +1,115 @@
+<section id="battle" aria-label="Boss fights" hidden>
+  <div class="battle-nav">
+    <button id="boss-exit" aria-label="Back to the battlefield" title="Back to the battlefield (B)">
+      <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+    </button>
+    <button id="boss-pause" aria-label="Pause and show moves" title="Pause and show moves (P)">
+      <svg viewBox="0 0 24 24"><path d="M8 5V19M16 5V19" stroke-width="3"/></svg>
+    </button>
+  </div>
+  <div id="bars">
+    <div class="fighter-bars hero">
+      <div class="fighter-name">Abhimanyu</div>
+      <div class="bar" id="player-bar" role="meter" aria-label="Abhimanyu health"><i></i><b></b></div>
+      <div class="bar thin" id="breath-bar" role="meter" aria-label="Stamina"><b></b></div>
+    </div>
+    <div id="solar" role="meter" aria-label="Solar arc charge">
+      <svg class="house-mark" viewBox="-36 -36 72 72" aria-hidden="true">
+        <defs>
+          <linearGradient id="gilt" x2=".28" y2="1">
+            <stop stop-color="#fff5bc"/><stop offset=".32" stop-color="#edb864"/>
+            <stop offset=".54" stop-color="#ffebb3"/><stop offset="1" stop-color="#b37936"/>
+          </linearGradient>
+          <radialGradient id="lac"><stop stop-color="#482519"/><stop offset=".76" stop-color="#28170f"/><stop offset="1" stop-color="#0c0906"/></radialGradient>
+          <path id="bud" d="M0-3.5 1.3-1.6 3.5-1.1 2 .6 2 2.9 0 2.1-2 2.9-2 .6-3.5-1.1-1.3-1.6Z"/>
+          <path id="sun-tine" d="M0-36 2.4-27.9 0-25-2.4-27.9ZM7.2-26 11.9-29 10.7-23.7Z"/>
+          <g id="four-rays"><use href="#sun-tine"/><use href="#sun-tine" transform="rotate(45)"/></g>
+        </defs>
+        <g fill="url(#gilt)" stroke="#452b10" stroke-width=".5">
+          <use href="#four-rays"/><use href="#four-rays" transform="rotate(90)"/><use href="#four-rays" transform="rotate(180)"/><use href="#four-rays" transform="rotate(270)"/>
+          <circle r="28.5" stroke-width=".9"/>
+        </g>
+        <circle r="26.6" fill="url(#lac)"/>
+        <circle r="24" fill="none" stroke="#82572f" stroke-width="2.5"/>
+        <circle id="sun-charge" r="24" fill="none" stroke="#ffe492" stroke-width="3.3" pathLength="100" transform="rotate(-90)" stroke-dasharray="100" stroke-dashoffset="100"/>
+        <g id="karna-tree" fill="url(#gilt)">
+          <path d="M-13 14C-9 12-2 13-2 5L-2 2Q-10 1-15-5C-11-3-7-1-2 0L-4-6-10-10Q-5-9-1-5L0-14 2-6 10-12 4-4 2 1C7 0 11-1 16-6Q13 1 2 4C2 11 7 12 13 14Q6 15 1 12L4 17 0 15-5 17-2 12Q-7 15-13 14Z"/>
+          <path d="M-3 6Q-8 2-14 4Q-6 4-2 10M3 7Q9 1 15 4Q8 4 2 11M-9-2Q-12-5-11-8L-6-1M7 0Q11-2 11-7Q8-4 7 0"/>
+          <use href="#bud" y="-15.8"/><use href="#bud" x="-9.6" y="-11.8"/><use href="#bud" x="9.6" y="-11.8"/>
+          <use href="#bud" x="-15.8" y="-4.8"/><use href="#bud" x="15.8" y="-4.8"/><use href="#bud" x="-14" y="4.5"/><use href="#bud" x="14" y="4.5"/>
+        </g>
+      </svg>
+      <span id="boss-number">I</span>
+    </div>
+    <div class="fighter-bars opponent">
+      <div class="fighter-name"><span id="phase-label"></span><span id="boss-name"></span></div>
+      <div class="bar" id="enemy-bar" role="meter" aria-label="Boss health"><i></i><b></b></div>
+      <div class="bar thin" id="posture-bar" role="meter" aria-label="Enemy guard"><b></b></div>
+    </div>
+  </div>
+  <div id="read" role="status"><span id="read-text"></span><div><i></i></div></div>
+  <div id="chain"><b></b><span></span></div>
+  <section id="bout-title">
+    <div class="listing"><div id="bout-title-overline"></div>
+    <h2 id="bout-label"></h2>
+    <p id="bout-note"></p>
+    <div id="bout-buttons">
+      <button id="challenge" class="primary"></button>
+      <button id="see-array" title="See the formation (V)" hidden>See formation</button>
+      <button id="technique" title="Moves (P)">Moves</button>
+      <button id="join-vanguard" title="Fight three spearmen (4)">The Vanguard</button>
+      <button id="switch-enemy"></button>
+    </div></div>
+  </section>
+  <div id="array-controls" hidden>
+    <button id="array-end" title="Return to the duel (V)">Return</button>
+    <button id="array-enter" title="Begin fight (Enter)">Begin fight</button>
+  </div>
+  <div id="combat-keys" aria-label="Combat controls">
+    <div id="steer">
+      <button data-act="forward" aria-label="Move away from the camera">↑</button>
+      <button data-act="left" aria-label="Move left">←</button>
+      <button data-act="right" aria-label="Move right">→</button>
+      <button data-act="back" aria-label="Move toward the camera">↓</button>
+    </div>
+    <button id="move-list"><kbd>WASD</kbd>Move</button>
+    <div id="stroke-keys">
+      <button data-act="light"><kbd>J</kbd>Light</button>
+      <button data-act="heavy"><kbd>L</kbd>Heavy</button>
+      <button data-act="guard"><kbd>K</kbd>Deflect</button>
+      <button data-act="dodge"><kbd>Space</kbd>Dodge</button>
+    </div>
+    <button data-act="burst" id="burst"><kbd>U</kbd>Solar arc</button>
+    <button data-act="finish" id="finisher" hidden><kbd>E</kbd>Finish</button>
+    <button id="pause-moves"><kbd>P</kbd>Moves</button>
+  </div>
+  <div id="battle-pause" role="dialog" aria-labelledby="guide-title" aria-modal="true" hidden>
+    <div class="guide">
+      <small>Chakravyuha &nbsp; ◆ &nbsp; Paused</small>
+      <h2 id="guide-title">Sword &amp; shield</h2>
+      <div class="spear-guide">
+        <div class="guide-row"><strong data-touch="Light">J &nbsp; Light</strong><span>Tap again as the blade lands for a return cut.</span></div>
+        <div class="guide-row"><strong data-touch="Heavy">L &nbsp; Heavy</strong><span>Cleave through a shield at the cost of stamina.</span></div>
+        <div class="guide-row"><strong data-touch="Third cut">J · J · J / L</strong><span>After two light cuts, use Light to thrust or Heavy to ram. Delay Light for a low feint.</span></div>
+        <div class="guide-row"><strong data-touch="Deflect">K &nbsp; Deflect</strong><span>Tap on gold, then counter with Light. Hold to block.</span></div>
+        <div class="guide-row"><strong data-touch="Dodge">Space &nbsp; Dodge</strong><span>Steer away from a red thrust as you dodge.</span></div>
+        <div class="guide-row"><strong data-touch="Solar arc">U &nbsp; Solar arc</strong><span>Spend a full sun meter on one sweeping strike.</span></div>
+        <div class="guide-row"><strong data-touch="Finish">E &nbsp; Finish</strong><span>Close in on a weakened opponent to finish him.</span></div>
+      </div>
+      <div class="guide-row"><strong data-touch="3 light cuts">J · J · J</strong><span>Cut, return, thrust. Delay the last cut to slip under a shield.</span></div>
+      <div class="guide-row"><strong data-touch="Two lights, heavy">J · J · L</strong><span>Ram the guard with your shield to break the Captain’s dhal.</span></div>
+      <div class="guide-row"><strong data-touch="Light, heavy">J · L · J / L</strong><span>Lift the blade. Follow with Light to thrust or Heavy for an overhead cleave.</span></div>
+      <div class="guide-row"><strong data-touch="Deflect">K &nbsp; Deflect</strong><span>Tap at the gold flash, then counter with Light or Heavy. Hold to block at a stamina cost.</span></div>
+      <div class="guide-row"><strong data-touch="Dodge">Space &nbsp; Dodge</strong><span>Evade red attacks. Steer as you dodge, then strike from the flank.</span></div>
+      <div class="guide-row"><strong data-touch="Solar arc">U &nbsp; Solar arc</strong><span>Vary attacks and time defenses to fill the sun. Spend it on a sweeping strike.</span></div>
+      <div class="guide-row"><strong data-touch="Finish">E &nbsp; Finish</strong><span>Close in when the boss is weakened and exposed.</span></div>
+      <p class="key-notes">WASD moves relative to the camera. Left click for Light, right click for Heavy. Press H to hide or show the interface.</p>
+      <p class="touch-notes">Hold the arrows to move relative to the camera. Tap the action buttons to strike or defend.</p>
+      <div class="guide-settings">
+        <button id="steady" aria-pressed="false">Steady camera</button>
+        <button id="coverage" aria-pressed="false" hidden title="Extra edge samples for hair, weapons and armour. Uses more GPU memory.">Fine edges</button>
+      </div>
+      <div class="guide-controls"><button class="primary" id="battle-resume">Resume</button><button id="restart">Restart</button><button id="quit-boss">Exit</button></div>
+    </div>
+  </div>
+</section>

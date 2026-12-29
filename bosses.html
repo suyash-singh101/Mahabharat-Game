@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>Chakravyuha · Boss Fights</title><link rel="icon" href="/chakra.svg"/>
+<style>
+:root{color-scheme:dark;--gold:#f5d497;--m:clamp(16px,3.4vw,68px)}
+*{box-sizing:border-box}body{margin:0;background:#171310;color:#fff4e3;font:14px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;overflow:hidden;user-select:none}
+#viewport{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}#viewport:active{cursor:grabbing}
+header,footer,#tools,.brand,.options,.left,nav{display:flex;align-items:center}
+header,footer{position:fixed;left:0;right:0;pointer-events:none;padding-inline:var(--m);justify-content:space-between}
+header{top:0;padding-top:max(22px,env(safe-area-inset-top));padding-bottom:82px;background:linear-gradient(#0f0806b0,transparent)}
+.brand{gap:14px}.wheel{width:43px;color:var(--gold)}h1{margin:0;font:600 clamp(16px,1.4vw,23px) 'Cinzel',Georgia,serif;letter-spacing:.115em}
+small{display:block;text-transform:uppercase;color:var(--gold);font-size:10px;font-weight:600;letter-spacing:.27em;margin-top:4px}
+button,input{pointer-events:auto;cursor:pointer}button{display:inline-grid;place-items:center;color:#fff8ed;border:none;background:none;border-radius:4px;padding:0;height:38px;min-width:38px;font:inherit;font-weight:500}
+button:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:3px}button:hover{background:#ffffff1a}
+#tools,.left{gap:5px}#tools{background:#140e0966;border:1px solid #f8e4b632;backdrop-filter:blur(15px);border-radius:7px;padding:1px 6px}
+#tools span{font-size:11px;font-weight:600;letter-spacing:.05em;margin:0 8px;font-variant-numeric:tabular-nums;color:var(--gold)}
+#fps{font-size:14px;color:white}#native{font-size:12px;padding:0 9px}#tools i{height:17px;width:1px;background:#ffffff45;margin:0 4px}
+footer{bottom:0;display:block;padding-top:90px;padding-bottom:max(20px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#0a0705d9)}
+.options{justify-content:space-between;position:relative}.time,#time{font-size:12px;font-variant-numeric:tabular-nums;letter-spacing:.05em;color:#fffcf1db}
+#seek{--percent:0%;position:relative;appearance:none;width:100%;height:24px;background:transparent;margin:0;display:block;z-index:2}
+#seek::-webkit-slider-runnable-track{background:linear-gradient(to right,var(--gold) var(--percent),#ffefdb54 var(--percent));height:3px;border-radius:2px}
+#seek::-webkit-slider-thumb{appearance:none;width:11px;height:11px;border-radius:50%;background:#ffe1aa;margin-top:-4px;box-shadow:0 1px 6px #302217a1}
+#ticks{position:relative;height:0}#ticks span{position:absolute;top:9px;width:2px;height:6px;background:#fff0d6ba}
+nav{gap:3px}nav button{padding:0 13px;font-size:13px;color:#f8f1e5ce}nav [aria-pressed=true]{color:var(--gold);box-shadow:inset 0 -2px currentColor;border-radius:0}
+#beat{position:absolute;left:50%;transform:translateX(-50%);font:600 15px 'Cinzel',Georgia,serif;letter-spacing:.14em;color:#ffe6b5}
+#play:not(.paused) #playmark,#play.paused #pausemark,#sound[aria-pressed=false] #waves,#sound[aria-pressed=true] #mute,.clean header,.clean footer,#reveal,.capture #reveal{display:none}
+.clean:not(.capture) #reveal{display:grid;position:fixed;right:15px;top:15px;opacity:.3}.clean #reveal:hover{opacity:1}
+#loading{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px var(--m);background:radial-gradient(ellipse at center,#37241a,#130e0b);text-align:center}#loading .wheel{width:58px;margin-bottom:20px;animation:spin 16s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+#loading.failed .wheel{animation:none;opacity:.55}
+#loading-progress{width:min(300px,76vw);height:2px;margin:18px auto 0;background:#f5d49729;border-radius:2px;overflow:hidden}
+#loading-fill{height:100%;width:100%;background:linear-gradient(90deg,#c9944d,var(--gold),#fff0cb);transform-origin:left;transform:scaleX(0);transition:transform .16s ease-out}
+#loading-detail{min-height:18px;margin:10px 0 0;font-size:12px;letter-spacing:.03em;color:#e7d2b5c4;font-variant-numeric:tabular-nums;max-width:min(460px,88vw)}
+#loading-actions,#recovery-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:20px}
+#loading-actions button,#recovery-actions button,#asset-banner button{height:40px;padding:0 18px;border-radius:2px;border:1px solid #edd2a571;background:#201711d4;color:#ffebc3;font-size:13px;font-weight:600;letter-spacing:.04em}
+#loading-actions button.primary,#recovery-actions button.primary{color:#291806;background:linear-gradient(#ffe3a5,#d9a659);border-color:#ffde9b}
+#loading-actions button:hover,#recovery-actions button:hover,#asset-banner button:hover{background:#ffe2a2;color:#190d02}
+#recovery{position:fixed;inset:0;z-index:12;display:grid;place-items:center;padding:20px;background:#100906d9;backdrop-filter:blur(8px)}
+.recovery-card{width:min(480px,92vw);padding:28px clamp(18px,3vw,36px);text-align:center;background:linear-gradient(145deg,#2b1c14f7,#140f0bf7);border:1px solid #c49e66;outline:1px solid #c49e665c;outline-offset:-6px;box-shadow:0 12px 54px #0b0400a6}
+.recovery-card h2{margin:12px 0 10px;font:600 clamp(18px,2.2vw,26px) 'Cinzel',Georgia,serif;letter-spacing:.08em;color:#fff4df}
+.recovery-card p{margin:0;color:#ebd6b9;font-size:13px;line-height:1.5}
+#asset-banner{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:11;display:flex;align-items:center;gap:12px;max-width:min(620px,94vw);padding:10px 14px;background:#1b120ce8;border:1px solid #d4a66499;box-shadow:0 8px 30px #0b040099;color:#ffefd4;font-size:12px}
+#asset-banner button{height:30px;padding:0 12px;font-size:12px}
+@media(prefers-reduced-motion:reduce){#loading .wheel{animation:none}#loading-fill{transition:none}}
+@media(max-width:950px){#beat{display:none}nav button{padding:0 9px}}
+@media(max-width:620px){header{padding-top:14px}.brand{gap:8px}small{font-size:8px;letter-spacing:.13em}h1{font-size:13px}.wheel{width:30px}#native,#tools i,#hide,#time{display:none}#tools{gap:0;padding:0 3px}#tools span{font-size:9px;margin:0 3px}#fps{font-size:12px}button{min-width:30px}nav button{font-size:11px;padding:0 5px}.left{gap:1px}footer{padding-bottom:10px}}
+
+[hidden],#drill,.training footer,.training #hide{display:none!important}
+#duel{background:var(--gold);color:#261805;margin-right:9px;padding:0 16px;font-weight:650}
+#duel:hover{background:#ffe7b9}
+.training #drill{position:fixed;bottom:0;left:0;width:100%;display:flex!important;flex-direction:column;align-items:center;pointer-events:none;padding:45px var(--m) 22px;background:linear-gradient(transparent,#100703da)}
+#cue{font:600 21px 'Cinzel',Georgia,serif;color:#fff4d5;letter-spacing:.075em;text-shadow:0 1px 9px #000}
+#limit{height:3px;width:min(290px,80vw);background:#f7e5c72e;margin:9px auto 14px}
+#window{height:100%;background:#ffd58c;transform-origin:left}
+#drill button{font-size:14px;padding:0 18px;margin:0 4px;border:1px solid #fbdaad7d;background:#1d1611c7;color:#ffedcf;font-weight:600}
+#drill button:not(:disabled):not(#leave){background:var(--gold);color:#24170f}
+#drill button:disabled{cursor:default;opacity:.53}
+#score{position:fixed;top:15%;display:flex;justify-content:space-between;left:var(--m);right:var(--m);font-size:13px;font-weight:600;letter-spacing:.05em;color:#ffe2af;text-shadow:1px 1px 6px #000}
+#score span{background:#150e098f;border-radius:4px;padding:10px 14px}
+@media(max-width:1190px){#beat{display:none}}
+@media(max-width:760px){#duel{padding:0 7px;margin-right:2px}nav button{font-size:11px;padding:0 4px}#time{display:none}#score span{font-size:11px;padding:8px}#drill button{font-size:12px;padding:0 9px;margin:0 2px}}
+@media(max-width:445px){#speed{display:none}}
+@media(max-width:355px){#replay{display:none}nav{gap:0}nav button{padding:0 3px}}
+@media(max-height:500px){#score{top:24%}#score span{font-size:10px}#cue{font-size:15px}#limit{margin:3px auto 5px}.training #drill{padding-bottom:10px}}
+</style></head>
+<body data-boss="1">
+<canvas id="viewport" aria-label="Abhimanyu at Kurukshetra. Drag to orbit and scroll to zoom."></canvas>
+<button id="boss-enter" title="Fight the champions or the Vanguard (B)">
+ <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+   <path d="M8 23 26 5l1-3-5 2L8 20M4 17l11 10M10 22l-6 6M3 26l3 3M24 23 6 5 5 2l5 2 14 16m4-3L17 27m5-5 6 6m1-2-3 3"/>
+ </svg> Boss fights
+</button>
+<header><div class="brand"><svg class="wheel" viewBox="-21 -21 42 42" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle r="18.5"/><circle r="15"/><circle r="5"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(0)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(30)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(60)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(90)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(120)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(150)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(180)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(210)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(240)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(270)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(300)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(330)"/></svg><div><h1>Chakravyuha</h1><small>Kurukshetra · Boss Fights</small></div></div>
+<div id="tools"><span><b id="fps">–</b> FPS</span><button id="native">Auto</button><i></i><button id="sound" aria-label="Sound on (M)" title="Sound on (M)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path id="mute" d="m16 10 5 5m0-5-5 5"/></svg></button><button id="hide" aria-label="Hide controls (H)" title="Hide controls (H)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12Q12-2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg></button><button id="full" aria-label="Full screen (F)" title="Full screen (F)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button></div></header>
+<footer><div id="ticks"></div><input id="seek" aria-label="Scrub battle" type="range" value="0" min="0" step="0.001"/>
+<div class="options"><div class="left"><button id="play" aria-label="Pause" title="Pause"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path id="pausemark" d="M8 5v14M16 5v14" stroke-width="3"/><path id="playmark" fill="currentColor" d="M6 4l13 8-13 8Z"/></svg></button><button id="replay" aria-label="Replay (R)" title="Replay (R)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a8 8 0 1 1 1.5 6M3 5v6h6"/></svg></button><button id="speed" title="Playback speed (S)">1×</button><span id="time"></span></div><div id="beat"></div>
+<nav aria-label="Camera"><button id="duel" title="Play a timed spear drill (D)">Duel</button><button title="Film camera (1)" data-view="Film">Film</button><button title="Field camera (2)" data-view="Field">Field</button><button title="Tactical camera (3)" data-view="Tactical">Tactical</button><button title="Orbit camera (4)" data-view="Orbit">Orbit</button><button title="Landscape camera (5)" data-view="Vista">Vista</button></nav></div></footer>
+<button id="reveal" aria-label="Show controls (H)" title="Show controls (H)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12Q12-2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+<div id="drill"><div id="score"><span id="life"></span><span id="guard"></span></div><div id="cue" role="status"></div><div id="limit"><div id="window"></div></div>
+<div><button id="parry" disabled>Parry · A</button><button id="counter" disabled>Counter · J</button><button id="try" hidden>Retry</button><button id="resume" hidden>Resume</button><button id="leave">Exit</button></div></div>
+<div id="loading" role="status" aria-live="polite"><svg class="wheel" viewBox="-21 -21 42 42" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle r="18.5"/><circle r="15"/><circle r="5"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(0)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(30)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(60)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(90)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(120)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(150)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(180)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(210)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(240)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(270)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(300)"/><path d="M0 -5L0 -15 M-2 -17L0 -20L2 -17" transform="rotate(330)"/></svg><h1>Chakravyuha</h1><small id="loading-status">Preparing the field</small><div id="loading-progress" role="progressbar" aria-label="Loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="loading-fill"></div></div><p id="loading-detail"></p><div id="loading-actions" hidden><button id="loading-retry" class="primary" type="button">Retry loading</button><button id="loading-reload" type="button">Reload page</button></div></div>
+<div id="recovery" role="alertdialog" aria-modal="true" aria-labelledby="recovery-title" hidden><div class="recovery-card"><small>Kurukshetra · Boss Fights</small><h2 id="recovery-title">Graphics context interrupted</h2><p id="recovery-detail">Waiting for WebGL to restore while preserving your current state.</p><div id="recovery-actions"><button id="recovery-reload" class="primary" type="button">Reload battlefield</button></div></div></div>
+<div id="asset-banner" role="alert" hidden><span id="asset-banner-text"></span><button id="asset-banner-reload" type="button">Reload</button><button id="asset-banner-dismiss" type="button">Dismiss</button></div>
+<script type="module" src="/gow-pipeline-dusk/main.js"></script>
+</body></html>

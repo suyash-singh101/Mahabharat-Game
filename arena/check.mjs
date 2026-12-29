@@ -1,0 +1,71 @@
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+
+const browser = await chromium.launch({ channel: 'chrome' })
+const host = process.env.GAME_URL || 'http://localhost:5173/'
+try {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text())
+  })
+  page.setDefaultTimeout(16000)
+  await page.goto(host)
+  await page.waitForSelector('body.painted')
+  await page.click('#quick')
+  const value = (id) => page.locator('#' + id).evaluate((m) => m.value)
+  const cue = (text) => page.waitForFunction((text) => document.getElementById('tip').textContent === text, text)
+  await page.waitForSelector('body.duel')
+  await page.keyboard.press('Space')
+  await page.waitForFunction(() => document.querySelector('#energy').value < 1)
+  await page.keyboard.press('Escape')
+  const paused = await value('energy')
+  await page.waitForTimeout(280)
+  assert.equal(await value('energy'), paused)
+  await page.click('#close')
+  await page.waitForFunction(() => document.querySelector('#energy').value === 1)
+  await cue('Parry!')
+  await page.keyboard.press('Space')
+  await cue('')
+  assert.equal(await value('hp'), 1)
+  await cue('Parry!')
+  await page.waitForTimeout(110)
+  await page.keyboard.press('k')
+  await cue('Staggered')
+  assert.equal(await value('hp'), 1)
+  // Advance into striking range after the dodge and each successive knockback.
+  await page.keyboard.down('w')
+  await page.waitForTimeout(410)
+  for (let i = 0; i < 4; i++) {
+    if (i === 1) await page.mouse.click(550, 430)
+    else await page.keyboard.press('j')
+    await page.waitForTimeout(600)
+    if ((await value('life')) === 0) break
+  }
+  await page.keyboard.up('w')
+  await cue('Ring broken')
+  assert.equal(await value('life'), 0)
+  await page.waitForSelector('#film')
+  assert.match(await page.innerText('#chapter'), /breach/i)
+  await page.click('#skip')
+  await page.waitForSelector('#name')
+  assert.match(await page.innerText('#name'), /Elephant Guard/)
+  assert.equal(await page.isVisible('#duel-light'), false)
+  console.log('Quick duel, pause, stamina, dodge, parry, counterattacks, breach and Ring II passed')
+  await page.reload()
+  await page.waitForSelector('body.painted')
+  await page.click('#quick')
+  await page.waitForFunction(() => document.querySelector('#hp').value === 0.8)
+  await page.waitForSelector('#menu')
+  assert.equal(await page.innerText('h1').then((t) => t.toLowerCase()), 'fallen')
+  await page.click('#start')
+  await page.waitForSelector('body.duel')
+  await page.waitForFunction(() => document.querySelector('#hp').value === 1)
+  assert.equal(await value('life'), 1)
+  assert.equal(await page.isVisible('#film'), false)
+  assert.deepEqual(errors, [])
+  console.log('Damage, defeat and immediate rematch passed')
+} finally {
+  await browser.close()
+}

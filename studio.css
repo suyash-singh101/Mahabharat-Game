@@ -1,0 +1,39 @@
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#ffe8bd;background:radial-gradient(ellipse at 55% 20%,#44201e,transparent 65%),#100e12;font:15px system-ui}
+header,.top,.bar,nav{display:flex;justify-content:space-between;align-items:center}
+header{padding:20px 5%;border-bottom:1px solid #ce985033;letter-spacing:2px;text-transform:uppercase;font-size:11px;color:#d4ad84}
+a{font:600 15px Cinzel;text-decoration:none;color:#ffe3a2}
+main{width:min(900px,92%);margin:3vh auto}
+h1{font:600 clamp(24px,4vw,45px) Cinzel;margin:0}
+button{background:transparent;color:#e7c6a5;cursor:pointer;border:1px solid #be885549;font:inherit;padding:9px 17px;border-radius:5px}
+button:hover,button[aria-pressed=true]{color:#ffe4a4;background:#d6893821;border-color:#dda45d}
+button:disabled{opacity:.5;cursor:default}
+nav{margin-top:24px;gap:5px}
+nav button{flex:1;font:600 clamp(11px,1.6vw,17px) Cinzel;padding:12px 0;border-width:0 0 2px;border-radius:0}
+section{text-align:center;padding:30px 4%;background:linear-gradient(90deg,transparent,#c67b3210,transparent)}
+#role{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:#eca760}
+p{font-size:clamp(20px,2.1vw,27px);line-height:1.5;margin:15px auto 7px;color:#ffefd8}
+em{font:italic 17px/1.4 Georgia;color:#dfc3ad}
+.bar{margin:10px 0 16px}
+#takes button{border-radius:0;font-size:14px}
+#all{color:#211411;background:#efbc78}
+article{display:grid;grid-template-columns:46px 145px 1fr 45px 116px;align-items:center;gap:18px;background:#25191afa;border:1px solid #b0845738;padding:17px 22px;margin-bottom:9px;border-radius:8px}
+article div{font:600 20px Cinzel;text-transform:capitalize}
+small,article span,footer{font:13px system-ui;color:#c8ab97}
+small{display:block;margin-top:3px}
+.play{border-radius:50%;width:44px;height:44px;padding:0;color:#ffcd84}
+canvas{width:100%;height:45px;cursor:crosshair}
+.pick{padding:9px}
+footer{text-align:center;padding:14px 0}
+@media(max-width:660px){
+header span{font-size:9px;letter-spacing:0}
+header a{font-size:12px}
+article{grid-template-columns:42px 1fr 90px;gap:8px;padding:12px}
+canvas{grid-row:2;grid-column:1/3;height:30px}
+article span{text-align:center}
+button{font-size:13px;padding:8px}
+section{padding:16px 0}
+}
+#round button{border-radius:0;font-size:14px}
+.bar{gap:8px;flex-wrap:wrap}
+@media(max-width:500px){#round{width:100%;display:flex}#round button{flex:1}}

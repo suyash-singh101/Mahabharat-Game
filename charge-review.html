@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#150e14" />
+    <link rel="icon" href="/chakra.svg" />
+    <link rel="stylesheet" href="./charge-ultra/style.css" />
+    <title>Chakravyuha · Ring I · Camera study</title>
+  </head>
+  <body>
+    <canvas aria-label="Chariot battle on the field of Kurukshetra"></canvas>
+    <section id="cover">
+      <div class="copy">
+        <div class="overline"><i></i>Kurukshetra &nbsp; ◆ &nbsp; Day XIII</div>
+        <h1>Chakravyuha</h1>
+        <h2>Ring I <b>✦</b> Camera study</h2>
+        <p>Break the line. Make room for Bhima.</p>
+        <div class="row">
+          <button id="start" class="primary" disabled>Preparing the charge…</button>
+          <button id="cinema" disabled>▷ &nbsp; Watch opening</button>
+        </div>
+        <div id="foot">90 second prototype &nbsp; · &nbsp; <button id="controls">Controls</button></div>
+      </div>
+    </section>
+    <section id="hud" hidden>
+      <div id="matte"></div>
+      <div id="stats">
+        <div class="emblem">☸</div>
+        <div>
+          <div class="name">Abhimanyu</div>
+          <div class="track"><div id="hp"></div></div>
+          <div class="track slim"><div id="power"></div></div>
+          <div id="focus"></div>
+        </div>
+      </div>
+      <div id="objective">
+        <small id="chapterName"></small>
+        <div id="mission"></div>
+        <div id="timer"><div></div></div>
+      </div>
+      <div id="aim"><div></div></div>
+      <div id="alt"></div>
+      <div id="road"><span></span><em></em></div>
+      <button id="action" type="button" hidden>
+        <span class="seal">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="45" pathLength="100" />
+            <circle id="lifeArc" cx="50" cy="50" r="45" pathLength="100" />
+            <circle id="gripArc" cx="50" cy="50" r="36" pathLength="100" />
+          </svg>
+          <strong></strong>
+        </span>
+        <span id="verb"></span>
+      </button>
+      <div id="center">
+        <div id="threat">
+          <strong></strong>
+          <div id="count"></div>
+        </div>
+        <div id="note"></div>
+        <div id="words"></div>
+        <div id="hint"></div>
+      </div>
+      <div id="combo"></div>
+      <div id="keys">
+        <kbd>J</kbd> Quick &nbsp; <kbd>L</kbd> Heavy &nbsp; <kbd>K</kbd> Deflect &nbsp; <kbd>Space</kbd> Dodge &nbsp;
+        <kbd>Q</kbd> Aim &nbsp; <kbd>U</kbd> Burst
+      </div>
+      <div id="touch">
+        <div>
+          <button data-key="KeyA">◀</button><button data-key="KeyD">▶</button><button data-key="KeyQ">Aim</button>
+        </div>
+        <div>
+          <button data-key="KeyU">Burst</button><button data-key="Space">Dodge</button
+          ><button data-key="KeyK">Deflect</button> <button data-key="KeyL">Heavy</button
+          ><button data-key="KeyJ">Quick</button>
+        </div>
+      </div>
+    </section>
+    <aside id="film" hidden>
+      <div id="chapter"></div>
+      <div id="caption">
+        <strong id="speaker"></strong>
+        <div id="line"></div>
+      </div>
+      <button id="skip">Skip scene　↵</button>
+    </aside>
+    <nav>
+      <span id="giBadge" title="Press G to toggle baked 5-bounce Global Illumination">GI ON · G</span>
+      <button id="sound" aria-label="Toggle sound">Sound on</button
+      ><button id="pause" hidden aria-label="Pause">Ⅱ</button>
+    </nav>
+    <section id="panel" hidden>
+      <div>
+        <div class="overline" id="label"></div>
+        <h2 id="heading"></h2>
+        <p id="result"></p>
+        <div id="guide">
+          <dl>
+            <dt>A / D &nbsp; or &nbsp; ← / →</dt>
+            <dd>Steer the horses</dd>
+            <dt>J &nbsp; or &nbsp; left click</dt>
+            <dd>Quick shot</dd>
+            <dt>L &nbsp; or &nbsp; right click</dt>
+            <dd>Heavy shot</dd>
+            <dt>Q &nbsp; or &nbsp; pointer</dt>
+            <dd>Switch targets</dd>
+            <dt>K &nbsp; / &nbsp; Space</dt>
+            <dd>Deflect / dodge</dd>
+            <dt>U</dt>
+            <dd>Arrow burst at full focus</dd>
+          </dl>
+          <p>
+            Hold and release to shoot. During a struggle press the displayed key or tap the gold circle before it
+            empties. Pull the spear by holding or tapping. Missed actions cost health.
+          </p>
+        </div>
+        <label id="assistance"><input type="checkbox" id="auto" /> Complete timed actions automatically</label>
+        <div id="gfxSettings">
+          <label><input type="checkbox" id="optGI" checked /> Bounced Global Illumination <kbd>G</kbd></label>
+          <label><input type="checkbox" id="optSSAO" checked /> SSAO &amp; Contact Shadows</label>
+          <label><input type="checkbox" id="optGodRays" checked /> Atmospheric Sun Shafts</label>
+          <label><input type="checkbox" id="optBloom" checked /> Restrained Specular Bloom</label>
+          <label>
+            Graphics Mode
+            <select id="optRes">
+              <option value="ultra">Ultra (Native / 4K max fidelity)</option>
+              <option value="high" selected>High 1080p (Target 60 FPS)</option>
+              <option value="balanced">Balanced (1.0× fast)</option>
+            </select>
+            <small id="resReadout"></small>
+          </label>
+        </div>
+        <div class="row">
+          <button id="resume" class="primary">Resume</button><button id="retry">Restart</button
+          ><button id="home">Title</button>
+        </div>
+      </div>
+    </section>
+    <script src="./charge-ultra/main-review.js" type="module"></script>
+  </body>
+</html>

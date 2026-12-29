@@ -1,0 +1,37 @@
+.touch{--stick:clamp(102px,min(23vw,28vh),180px);--size:clamp(46px,min(11.1vw,14vh),92px);--inset:max(4vh,env(safe-area-inset-bottom));display:none;touch-action:none}
+#battle[data-input=touch][data-play=yes] .touch{display:block}
+.touch .stick,.touch .thumb{position:absolute;bottom:var(--inset);color:var(--biscuit)}
+.touch .stick{left:calc(var(--edge) + 1vw);bottom:calc(var(--inset) + 1.95vh);pointer-events:auto;width:var(--stick);height:var(--stick);display:grid;place-items:center;touch-action:none}
+.touch .stick:before,.touch .stick div,.touch .stick span,.touch .stick i{position:absolute}
+.touch .stick:before{content:'';inset:0;border:1px solid #ffe9c288;box-shadow:0 0 15px #15060266,inset 0 0 22px #14060096;background:#1c100d41;border-radius:50%}
+.touch .stick div{height:1px;width:84%;background:linear-gradient(90deg,#fff6d579,transparent,#fff6d579)}
+.touch .stick div+div{transform:rotate(90deg)}
+.touch .stick span{font-size:10px;color:#ffedc5}
+.touch .stick i{width:33%;height:33%;border:1.4px solid #fff4d4b8;background:#e3bc7459;border-radius:50%;box-shadow:0 0 12px #08040654}
+.touch .thumb{right:max(2.8vw,env(safe-area-inset-right));width:calc(var(--size)*3.46);height:calc(var(--size)*3.15)}
+.touch button{display:grid;place-items:center;position:absolute;width:var(--size);height:var(--size);font:670 10px var(--text);padding:0;touch-action:none;pointer-events:auto;border:1px solid #ffeabc99;border-radius:50%;box-shadow:0 0 12px #19090446;backdrop-filter:blur(3px);background:radial-gradient(#392318a1,#140b0973);color:#fff7e1;text-shadow:0 1px 4px #150701bf}
+.touch svg{position:absolute;top:7%;left:18%;width:64%;height:64%}
+.touch button span{position:absolute;bottom:15%}
+.touch button.pressed{background:#ffc46696;color:#fff}
+.touch [data-press=light]{right:19%;bottom:1%;width:calc(1.24 * var(--size));height:calc(1.24 * var(--size));background-color:#79381c7a;border-color:#ffd9a2}
+.touch [data-press=guard]{right:47%;bottom:34%}
+.touch [data-press=heavy]{right:8%;bottom:43%}
+.touch [data-press=dodge]{right:60%;bottom:0}
+.touch [data-press=finish]{right:36%;bottom:69%;background:#902e12ce}
+.touch [data-press=target]{right:81%;bottom:43%;transform:scale(.91)}
+.touch [data-press=burst]{width:var(--r);height:var(--r);top:calc(14vh + .5em);left:var(--edge);background:transparent;border-color:transparent;backdrop-filter:none}
+.touch [data-press=burst] svg{opacity:0}
+.touch [data-press=burst] span{bottom:-18%}
+#battle[data-input=touch] .vitals{top:calc(14vh + .5em);bottom:auto}
+#battle[data-input=touch] .report{top:30%}
+#battle[data-input=touch] .caption{max-width:84%;bottom:16vh}
+#battle[data-input=touch][data-play=no] .caption{bottom:7vh}
+#battle[data-input=touch] .pause{opacity:.94}
+@media(max-aspect-ratio:1/1){
+ .touch{--size:clamp(45px,12.4vw,83px);--stick:clamp(94px,31vw,164px)}
+ #battle[data-input=touch] .bars{width:min(39vw,196px)}
+ #battle[data-input=touch] .counter{bottom:30vh}
+ #battle[data-input=touch] .report{top:26%}
+ #battle[data-input=touch] .objective{max-width:76vw}
+ #battle[data-input=touch] .caption{bottom:28vh}
+}

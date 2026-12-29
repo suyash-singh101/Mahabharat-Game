@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0a11">
+<title>Chakravyuha · The thirteenth day</title>
+<style>/*css*/</style>
+<main>
+ <div id="frame">
+  <canvas aria-label="Chakravyuha, the story of Abhimanyu"></canvas>
+  <div id="title">Chakravyuha</div><div id="caption"><span></span></div>
+ </div>
+ <section id="cover">
+  <div id="art"></div>
+  <div class="copy">
+   <p class="kicker">The Mahabharata <i></i> Day XIII</p>
+   <h1>Chakravyuha</h1>
+   <p class="deck">The story of Abhimanyu</p>
+   <div class="actions"><button id="start"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3L21 12 6 21Z"/></svg>Watch the story</button>
+    <button id="select">Chapters <span>↗</span></button></div>
+   <p id="meta"></p>
+  </div>
+ </section>
+ <div id="ui" hidden>
+  <header><button id="back" aria-label="Back to title">‹</button><span id="chapter"></span><button id="list">Chapters</button></header>
+  <footer>
+   <input type="range" min="0" max="1" step=".002" value="0" id="seek" aria-label="Seek">
+   <div id="controls">
+    <button id="previous" aria-label="Previous chapter"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
+    <button id="play" aria-label="Play or pause"></button>
+    <button id="next" aria-label="Next chapter"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 6l9 6-9 6z"/></svg></button>
+    <span id="clock"></span><span class="space"></span>
+    <button id="auto" aria-pressed="true">Play all</button>
+    <button id="cc" aria-pressed="true" aria-label="English subtitles">CC</button>
+    <button id="sound" aria-label="Mute or unmute"></button>
+    <button id="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg></button>
+   </div>
+  </footer>
+ </div>
+ <dialog aria-label="Watch a chapter">
+  <div class="bar"><h2>Chapters</h2><div class="modes"><button id="movie">Full story</button><button id="campaign">Game scenes</button></div><button id="close" aria-label="Close chapters">×</button></div>
+  <div id="tiles"></div>
+ </dialog>
+ <div id="status" role="status" hidden></div>
+</main>
+<script>/*js*/</script>
+</html>

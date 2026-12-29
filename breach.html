@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <link rel="icon" href="./chakra.svg" />
+    <title>The Breach · Chakravyuha</title>
+  </head>
+  <body data-mode="menu">
+    <canvas id="field" aria-label="Abhimanyu at the first ring of the Chakravyuha"></canvas>
+    <div id="shade"></div>
+    <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <defs>
+        <path id="petal" d="M0-31Q11-20 0-8Q-11-20 0-31ZM0-26V-12" />
+        <g id="pair">
+          <use href="#petal" />
+          <use href="#petal" transform="rotate(30)" />
+        </g>
+        <g id="lotus">
+          <use href="#pair" />
+          <use href="#pair" transform="rotate(60)" />
+          <use href="#pair" transform="rotate(120)" />
+        </g>
+        <symbol id="sun" viewBox="-40 -40 80 80" fill="none" stroke="currentColor" stroke-width="1.35">
+          <circle r="36" />
+          <circle r="33" />
+          <circle r="6" />
+          <circle r="3" fill="currentColor" />
+          <use href="#lotus" />
+          <use href="#lotus" transform="rotate(180)" />
+          <circle r="39" stroke-dasharray="1 4.105" />
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <a href="./"
+        ><svg><use href="#sun" /></svg>Chakravyuha</a
+      >
+      <div>
+        <button id="cycle" aria-label="Switch art direction" title="Switch art direction (V)">
+          Art <span></span> ↻</button
+        ><button id="sound">Sound on</button><button id="pause">Controls</button>
+      </div>
+    </header>
+    <main>
+      <div class="eyebrow" id="eyebrow">Ring I <i></i> Kurukshetra</div>
+      <h1 id="title">The Breach</h1>
+      <div class="rule"><i></i></div>
+      <fieldset id="looks">
+        <legend>Art direction</legend>
+        <button data-look="paint"><span>Painted epic</span></button>
+        <button data-look="grit"><span>Storm</span></button>
+        <button data-look="ink"><span>Ink</span></button>
+      </fieldset>
+      <fieldset id="styles">
+        <legend>Combat</legend>
+        <button data-mode="flow">Rush</button>
+        <button data-mode="tactics">Tactical</button>
+        <button data-mode="battle">Battlefield</button>
+      </fieldset>
+      <p id="task" aria-live="polite"></p>
+      <button id="enter" disabled>Gathering the ranks…</button>
+    </main>
+    <section id="hud" hidden>
+      <div id="hero">
+        <svg><use href="#sun" /></svg>
+        <div>Abhimanyu</div>
+        <meter id="life" aria-label="Health" max="100"></meter>
+        <meter id="stamina" aria-label="Stamina" max="100"></meter>
+        <meter id="power" aria-label="Heroic burst" max="100"></meter>
+        <small id="charged" hidden>Burst ready</small>
+        <div id="streak" hidden></div>
+      </div>
+      <div id="boss">
+        <div id="bossname">Spear Captain</div>
+        <meter id="foe" aria-label="Captain health"></meter>
+        <meter id="armor" aria-label="Shield strength"></meter>
+      </div>
+      <div id="objective" hidden>Advance through the breach</div>
+      <div id="bindings">
+        <b>WASD</b> Move　 <b>J</b> Strike　 <b>L</b> Heavy　 <b>K</b> Deflect　 <b>Space</b> Dodge　
+        <b>U</b> Burst　 <b>V</b> Change art
+      </div>
+      <div id="touch">
+        <div id="stick" aria-label="Movement stick"><span></span></div>
+        <div id="buttons">
+          <button data-action="burst">Burst</button><button data-action="heavy">Heavy</button>
+          <button data-action="guard">Deflect</button><button data-action="cut">Strike</button
+          ><button data-action="dodge">Dodge</button>
+        </div>
+      </div>
+    </section>
+    <dialog>
+      <div class="eyebrow">Ring I <i></i> The Breach</div>
+      <h2>Art of combat</h2>
+      <dl>
+        <dt>W A S D</dt>
+        <dd>Move and aim</dd>
+        <dt>J · Click</dt>
+        <dd>Strike three times for a combo</dd>
+        <dt>L · Right click</dt>
+        <dd>Heavy blow to crack the shield</dd>
+        <dt>K</dt>
+        <dd>Deflect a <em>gold</em> thrust just before impact</dd>
+        <dt>Space</dt>
+        <dd>Dodge out of the <strong>red</strong> charge lane</dd>
+        <dt>U</dt>
+        <dd>Unleash a sweep at full gold meter</dd>
+      </dl>
+      <p id="guide"></p>
+      <button id="resume">Return</button><button id="restart">Restart</button
+      ><button id="switch">Change styles</button>
+    </dialog>
+    <script type="module" src="./breach/main.js"></script>
+  </body>
+</html>

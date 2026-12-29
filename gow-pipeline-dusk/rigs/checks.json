@@ -1,0 +1,348 @@
+{
+  "Spearman-A": {
+    "Guard": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0065,
+      "peakBody": 0.0065,
+      "ankleDrift": 0,
+      "endHead": [
+        -0.0117,
+        1.3773,
+        0.0582
+      ]
+    },
+    "contact": {
+      "SpearTip": [
+        0,
+        1.22,
+        1.96
+      ],
+      "SpearTail": [
+        -0.3681,
+        1.076,
+        -0.8867
+      ],
+      "HandR": [
+        -0.195,
+        1.1437,
+        0.4515
+      ],
+      "ShieldBoss": [
+        0.3555,
+        1.1308,
+        0.3541
+      ]
+    },
+    "Attack": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0662,
+      "peakBody": 0.0662,
+      "ankleDrift": 0,
+      "endHead": [
+        -0.0117,
+        1.3773,
+        0.0582
+      ]
+    },
+    "Hit": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.086,
+      "peakBody": 0.086,
+      "ankleDrift": 0,
+      "endHead": [
+        -0.0117,
+        1.3773,
+        0.0582
+      ]
+    },
+    "Block": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0409,
+      "peakBody": 0.0409,
+      "ankleDrift": 0,
+      "endHead": [
+        -0.0117,
+        1.3773,
+        0.0582
+      ]
+    },
+    "Fall": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0494,
+      "peakBody": 0.0494,
+      "ankleDrift": 0,
+      "endHead": [
+        0.02,
+        0.2019,
+        -1.2238
+      ]
+    }
+  },
+  "Spearman-B": {
+    "Guard": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0059,
+      "peakBody": 0.0059,
+      "ankleDrift": 0,
+      "endHead": [
+        0.0043,
+        1.3773,
+        0.0582
+      ]
+    },
+    "contact": {
+      "SpearTip": [
+        0,
+        1.22,
+        1.96
+      ],
+      "SpearTail": [
+        -0.3681,
+        1.076,
+        -0.8867
+      ],
+      "HandR": [
+        -0.195,
+        1.1437,
+        0.4515
+      ],
+      "ShieldBoss": [
+        0.3393,
+        1.1597,
+        0.3637
+      ]
+    },
+    "Attack": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0659,
+      "peakBody": 0.0659,
+      "ankleDrift": 0,
+      "endHead": [
+        0.0043,
+        1.3773,
+        0.0582
+      ]
+    },
+    "Hit": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.086,
+      "peakBody": 0.086,
+      "ankleDrift": 0,
+      "endHead": [
+        0.0043,
+        1.3773,
+        0.0582
+      ]
+    },
+    "Block": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0519,
+      "peakBody": 0.0519,
+      "ankleDrift": 0,
+      "endHead": [
+        0.0043,
+        1.3773,
+        0.0582
+      ]
+    },
+    "Fall": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0491,
+      "peakBody": 0.0491,
+      "ankleDrift": 0,
+      "endHead": [
+        0.02,
+        0.2019,
+        -1.2238
+      ]
+    }
+  },
+  "Archer-A": {
+    "Guard": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0028,
+      "peakBody": 0.0028,
+      "ankleDrift": 0,
+      "endHead": [
+        -0.0147,
+        1.3773,
+        0.0579
+      ]
+    },
+    "contact": {
+      "ArrowTip": [
+        -0.059,
+        1.39,
+        0.959
+      ],
+      "HandR": [
+        -0.059,
+        1.39,
+        0.145
+      ],
+      "HandL": [
+        -0.0664,
+        1.3198,
+        0.6765
+      ]
+    },
+    "Attack": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.1557,
+      "peakBody": 0.0639,
+      "ankleDrift": 0,
+      "endHead": [
+        -0.0147,
+        1.3773,
+        0.0579
+      ]
+    },
+    "Hit": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0762,
+      "peakBody": 0.0762,
+      "ankleDrift": 0,
+      "endHead": [
+        -0.0147,
+        1.3773,
+        0.0579
+      ]
+    },
+    "Block": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0349,
+      "peakBody": 0.0349,
+      "ankleDrift": 0,
+      "endHead": [
+        -0.0147,
+        1.3773,
+        0.0579
+      ]
+    },
+    "Fall": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0587,
+      "peakBody": 0.0587,
+      "ankleDrift": 0,
+      "endHead": [
+        0.02,
+        0.2829,
+        -1.2238
+      ]
+    }
+  },
+  "Archer-B": {
+    "Guard": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0028,
+      "peakBody": 0.0028,
+      "ankleDrift": 0,
+      "endHead": [
+        0.0013,
+        1.3773,
+        0.0579
+      ]
+    },
+    "contact": {
+      "ArrowTip": [
+        -0.059,
+        1.39,
+        0.959
+      ],
+      "HandR": [
+        -0.059,
+        1.39,
+        0.145
+      ],
+      "HandL": [
+        -0.0664,
+        1.3198,
+        0.6765
+      ]
+    },
+    "Attack": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.1557,
+      "peakBody": 0.0631,
+      "ankleDrift": 0,
+      "endHead": [
+        0.0013,
+        1.3773,
+        0.0579
+      ]
+    },
+    "Hit": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0768,
+      "peakBody": 0.0768,
+      "ankleDrift": 0,
+      "endHead": [
+        0.0013,
+        1.3773,
+        0.0579
+      ]
+    },
+    "Block": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0341,
+      "peakBody": 0.0341,
+      "ankleDrift": 0,
+      "endHead": [
+        0.0013,
+        1.3773,
+        0.0579
+      ]
+    },
+    "Fall": {
+      "minFloor": 0,
+      "minBody": 0,
+      "maxReach": 1,
+      "peak": 0.0582,
+      "peakBody": 0.0582,
+      "ankleDrift": 0,
+      "endHead": [
+        0.02,
+        0.2829,
+        -1.2238
+      ]
+    }
+  }
+}

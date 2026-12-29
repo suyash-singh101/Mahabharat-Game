@@ -1,0 +1,30 @@
+@font-face{font-family:Cinzel;src:url(/journey/cinzel.woff2) format('woff2');font-weight:400 900;font-display:swap}
+.exchange{position:absolute;inset:0;pointer-events:none;z-index:6;isolation:isolate;--cue-tones:#ffda8c;--ivory:#fffae8}
+[hidden]{display:none!important}
+.exchange.urgent,.exchange[data-outcome=bad]{--cue-tones:#ff7556}
+.exchange[data-outcome=good]{--cue-tones:#fff6c8}
+.exchange .cue{
+ appearance:none;pointer-events:auto;outline:0;border:0;background:none;margin:0;padding:0;--size:clamp(66px,9.9vh,103px);
+ width:var(--size);height:var(--size);display:grid;place-items:center;
+ transform:translate(-50%,-50%) scale(var(--k,1));position:absolute;
+ color:var(--cue-tones);cursor:pointer;touch-action:none;user-select:none;isolation:isolate
+}
+.exchange .cue::before{content:"";position:absolute;inset:-28%;z-index:-1;background:radial-gradient(closest-side,#080200ec,#16090073 53%,transparent)}
+.exchange svg{height:100%;width:100%;filter:drop-shadow(0 2px 5px #0d0705dc);overflow:visible}
+.exchange .letter{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#26190f;font:800 calc(.263 * var(--size))/1 'Avenir Next',sans-serif;letter-spacing:.01em}
+.exchange .cue-copy{font:650 clamp(11px,1.56vh,16px)/1.26 Cinzel,Georgia,serif;letter-spacing:.124em;color:#fff5d8;position:absolute;top:99%;display:block;white-space:nowrap;text-shadow:0 1px 3px #0b0402,0 0 9px #000,0 0 15px #100802;padding:3px 26px 4px;background:linear-gradient(to right,transparent,#1c0b03a6 28%,#1c0b03a6 72%,transparent)}
+.exchange .seal{stroke-width:1.35}
+.exchange[data-hold=yes] .seal{stroke-width:1.65;fill:#ffd27644}
+.exchange[data-wide=yes] .letter{color:#fff5d8;font-size:calc(.17 * var(--size));font-weight:700}
+.exchange[data-wide=yes] .heart{fill:none;stroke:none}
+.exchange .confirmed,.exchange .missed,.exchange[data-outcome=bad] .letter,.exchange[data-outcome=good] .letter,.exchange[data-outcome=good] .cue-copy,.exchange[data-outcome=bad] .cue-copy{display:none}
+.exchange[data-outcome=good] .confirmed,.exchange[data-outcome=bad] .missed{display:block}
+.exchange[data-outcome=good] .heart{fill:#fff2ba;stroke:#fffce9}
+.exchange[data-outcome=bad] .heart{fill:#892819;stroke:#ff714c}
+.exchange[data-outcome=good] svg{filter:drop-shadow(0 0 8px #ffac35)}
+.exchange[data-armed=yes][data-outcome=""]{--cue-tones:#ffe7a3}
+.exchange[data-armed=yes][data-outcome=""] svg{filter:drop-shadow(0 0 12px #ffae38)}
+.exchange[data-armed=yes] .sunrise{stroke:#fff1bb;stroke-width:5.5}
+.exchange[data-armed=yes] .seal{fill:#ffe58b;stroke:#fff7d5}
+.exchange[data-armed=yes] .cue-copy{font-size:clamp(14px,2.15vh,23px);letter-spacing:.18em}
+.exchange[data-outcome=bad] svg{filter:drop-shadow(0 0 8px #b42518)}

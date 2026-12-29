@@ -1,0 +1,122 @@
+{
+  "Spearman-A": {
+    "actions": [
+      "Attack",
+      "Block",
+      "Fall",
+      "Guard",
+      "Hit"
+    ],
+    "bones": [
+      "Hips",
+      "Spine",
+      "Chest",
+      "Head",
+      "UpperArmL",
+      "ForeArmL",
+      "HandL",
+      "UpperArmR",
+      "ForeArmR",
+      "HandR",
+      "ThighL",
+      "ShinL",
+      "FootL",
+      "ThighR",
+      "ShinR",
+      "FootR"
+    ],
+    "skin": "Spearman A.001",
+    "groups": 16
+  },
+  "Spearman-B": {
+    "actions": [
+      "Attack",
+      "Block",
+      "Fall",
+      "Guard",
+      "Hit"
+    ],
+    "bones": [
+      "Hips",
+      "Spine",
+      "Chest",
+      "Head",
+      "UpperArmL",
+      "ForeArmL",
+      "HandL",
+      "UpperArmR",
+      "ForeArmR",
+      "HandR",
+      "ThighL",
+      "ShinL",
+      "FootL",
+      "ThighR",
+      "ShinR",
+      "FootR"
+    ],
+    "skin": "Spearman B.001",
+    "groups": 16
+  },
+  "Archer-A": {
+    "actions": [
+      "Attack",
+      "Block",
+      "Fall",
+      "Guard",
+      "Hit"
+    ],
+    "bones": [
+      "Hips",
+      "Spine",
+      "Chest",
+      "Head",
+      "UpperArmL",
+      "ForeArmL",
+      "HandL",
+      "String",
+      "Arrow",
+      "UpperArmR",
+      "ForeArmR",
+      "HandR",
+      "ThighL",
+      "ShinL",
+      "FootL",
+      "ThighR",
+      "ShinR",
+      "FootR"
+    ],
+    "skin": "Archer A.001",
+    "groups": 18
+  },
+  "Archer-B": {
+    "actions": [
+      "Attack",
+      "Block",
+      "Fall",
+      "Guard",
+      "Hit"
+    ],
+    "bones": [
+      "Hips",
+      "Spine",
+      "Chest",
+      "Head",
+      "UpperArmL",
+      "ForeArmL",
+      "HandL",
+      "String",
+      "Arrow",
+      "UpperArmR",
+      "ForeArmR",
+      "HandR",
+      "ThighL",
+      "ShinL",
+      "FootL",
+      "ThighR",
+      "ShinR",
+      "FootR"
+    ],
+    "skin": "Archer B.001",
+    "groups": 18
+  }
+}

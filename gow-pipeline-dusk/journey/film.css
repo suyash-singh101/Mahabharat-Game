@@ -1,0 +1,24 @@
+#film{position:absolute;inset:0;background:#070508;z-index:18;color:#fff2d5;display:grid;place-items:center;animation:in-to-black .28s ease-out both}
+@keyframes in-to-black{from{opacity:0}to{opacity:1}}
+#film[data-id=order]{animation-duration:.14s}
+#film .cut-stage{position:relative;width:min(100vw,177.778dvh);aspect-ratio:16/9}
+#film canvas{position:absolute;inset:0;width:100%;height:100%}
+#film .cut-caption{position:absolute;inset:auto 0 0;padding:6% 4% 3.3%;text-align:center;font:clamp(16px,min(2.22vw,3.78vh),40px)/1.24 Georgia,serif;color:#fff8e9;background:linear-gradient(transparent,#160d16a3);text-shadow:0 2px 4px #160a0e,0 0 10px #130811}
+#film .cut-film-title,#film .cut-card{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font:550 min(8vw,13vh)/1 Cinzel,Georgia,serif;letter-spacing:.09em}
+#film .cut-card{background:radial-gradient(ellipse at center,#2e1c14,#090809 81%)}
+#film .cut-card b{font:550 clamp(23px,min(4.1vw,7.2vh),68px)/1.6 Cinzel,Georgia,serif;letter-spacing:.09em}
+#film .cut-card span{width:11vw;height:1px;background:linear-gradient(90deg,transparent,#d4984e,transparent);margin-bottom:2.6vh;position:relative}
+#film .cut-card span:after{position:absolute;content:'';width:1.15vh;height:1.15vh;top:50%;left:50%;background:#dfb773;transform:translate(-50%,-50%) rotate(45deg);border:3px double #291509;box-shadow:0 0 26px 1px #fead4588}
+#film .cut-card p{letter-spacing:.015em;font:400 clamp(14px,min(1.6vw,3.5vh),28px)/1.43 Georgia,serif;margin:.4em 5vw;color:#efd7ad}
+#film .cut-chapter{position:absolute;top:max(1.6vh,env(safe-area-inset-top));left:max(2vw,env(safe-area-inset-left));font:600 clamp(11px,1.45vh,16px) Cinzel,Georgia,serif;letter-spacing:.18em;text-transform:uppercase;color:#f4d198c8;text-shadow:0 1px 4px #120806;pointer-events:none;transition:opacity .45s ease}
+#film footer{position:absolute;top:max(1vh,env(safe-area-inset-top));right:max(1.5vw,env(safe-area-inset-right));display:flex;gap:1vw;transition:opacity .45s ease}
+#film.quiet footer,#film.quiet .cut-chapter{opacity:0;pointer-events:none}
+#film button{padding:14px;background:transparent;border:0;font:600 clamp(12px,1.6vh,17px) Cinzel,Georgia,serif;letter-spacing:.09em;color:#fff5e3ad;text-shadow:0 1px 4px #190b06;cursor:pointer}
+#film button:hover,#film button:focus-visible,#film.paused button{color:#fff}
+#film button kbd{font:inherit}
+#film.paused .cut-stage,#film.paused .cut-card{filter:brightness(.58)}
+#film.paused footer{background:#0a0709bd}
+#film-curtain{position:absolute;inset:0;background:#070508;z-index:17;pointer-events:none;opacity:1}
+#film-curtain.lift{animation:out-of-black .44s ease-out forwards}
+@keyframes out-of-black{from{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){#film,#film-curtain.lift{animation:none}}

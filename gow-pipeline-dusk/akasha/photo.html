@@ -1,0 +1,21 @@
+<section id="darkroom" hidden aria-label="Photo mode">
+ <div class="photo-row">
+   <button id="photo-close" title="Leave photo mode (O or Escape)"><svg viewBox="0 0 20 20"><path d="M4 4L16 16M4 16L16 4"/></svg><span>Exit</span></button>
+   <strong>Photo mode</strong>
+   <div class="photo-actions">
+    <button id="photo-hide" title="Hide controls (H)" aria-label="Hide controls"><svg viewBox="0 0 20 20"><path d="M1 10Q10 -2 19 10Q10 22 1 10Z M2 18L18 2"/><circle cx="10" cy="10" r="3"/></svg></button>
+    <button id="photo-save" title="Save a clean PNG"><svg viewBox="0 0 20 20"><path d="M10 1V14M5 9L10 14L15 9M2 13V18H18V13"/></svg>Save</button>
+   </div>
+ </div>
+ <div class="photo-dock">
+   <div class="photo-views" aria-label="Camera positions"></div>
+   <div class="photo-settings">
+    <label>Lens <output for="focal"></output><input id="focal" type="range" min="9" max="145" step=".5" value="32"></label>
+    <label>Focus <output for="distance"></output><input id="distance" type="range" min="-2.5" max="2.5" step=".01" value="0"></label>
+    <label>Aperture <output for="iris"></output><input id="iris" type="range" min="0" max="10" step="1" value="6"></label>
+    <label>Exposure <output for="ev"></output><input id="ev" type="range" min="-2" max="2" step=".02" value="0"></label>
+   </div>
+   <div class="photo-info"><span>Drag to orbit · Scroll to zoom · Right drag to pan</span><span>Pinch to zoom · Two fingers to pan</span><output id="integrating"></output></div>
+ </div>
+</section>
+<button hidden id="photo-show" title="Show controls (H)" aria-label="Show controls"><svg viewBox="0 0 20 20"><path d="M1 10Q10 -2 19 10Q10 22 1 10Z"/><circle cx="10" cy="10" r="3"/></svg></button>

@@ -1,0 +1,48 @@
+{
+  "name": "mahabharat-game",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node check.mjs",
+    "dev": "vite --host 127.0.0.1 --port 5177 --open /",
+    "vanguard": "vite --host 127.0.0.1 --port 5177 --open /vanguard.html",
+    "build:journey": "node gow-pipeline-dusk/journey/pack.mjs",
+    "bake:ktx2": "node gow-pipeline-dusk/bake-ktx2.mjs",
+    "bake:faces": "node gow-pipeline-dusk/bake-face-takes.mjs",
+    "charge": "vite --host 127.0.0.1 --port 5177 --strictPort --open /charge.html",
+    "check:charge": "node charge/check.mjs && node charge/browser-check.mjs",
+    "build": "vite build",
+    "voices": "node generate.mjs",
+    "sound": "python3 cinema/sound.py && node cinema/analyse.mjs --alternates",
+    "export:opening": "npm run build && node promise/export.mjs --opening",
+    "cinematic": "npm run export:opening",
+    "cinematic:legacy": "mkdir -p .render && node score-opening.mjs && node paint-opening.mjs",
+    "export:duel": "node duel3d/export.mjs",
+    "check:breach": "node breach/check.mjs",
+    "check:duel": "node duel3d/check.mjs",
+    "bosses": "vite --host 127.0.0.1 --open /bosses.html",
+    "build:bosses": "node gow-pipeline-dusk/offline.mjs",
+    "check:vanguard": "cd gow-pipeline-dusk && node native-sim.mjs",
+    "check:journey": "node gow-pipeline-dusk/journey/tests/campaign.mjs && node gow-pipeline-dusk/journey/tests/riding.mjs && node gow-pipeline-dusk/journey/tests/boarding.mjs && node gow-pipeline-dusk/journey/tests/contact.mjs && node gow-pipeline-dusk/journey/tests/recovery.mjs",
+    "check:journey:browser": "node gow-pipeline-dusk/journey/tests/browser.mjs",
+    "check:journey:devices": "node gow-pipeline-dusk/journey/tests/devices.mjs",
+    "check:bosses": "node gow-pipeline-dusk/grip-check.mjs && node gow-pipeline-dusk/impact-check.mjs && node gow-pipeline-dusk/boss-check.mjs && node gow-pipeline-dusk/boss-rig-check.mjs",
+    "check:bosses:browser": "npm run build:bosses && OFFLINE=1 node gow-pipeline-dusk/boss-browser.mjs",
+    "export:bosses": "npm run build:bosses && OFFLINE=1 node gow-pipeline-dusk/boss-film.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@fontsource/cinzel": "^6.0.0",
+    "playwright": "^1.66.1",
+    "three": "^0.188.0",
+    "vite": "^8.4.6"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "meshoptimizer": "^1.3.0"
+  }
+}

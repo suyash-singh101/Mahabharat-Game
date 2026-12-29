@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <link rel="icon" href="/chakra.svg" />
+    <title>Chakravyuha · The First Ring</title>
+  </head>
+  <body data-mode="intro">
+    <main>
+      <canvas id="field" aria-label="Abhimanyu faces the Spear Captain"></canvas>
+      <div id="vignette"></div>
+      <header>
+        <a href="./">Chakravyuha</a>
+        <div><button id="pause" hidden>Pause</button><button id="sound">Sound on</button></div>
+      </header>
+      <section id="menu">
+        <p>Kurukshetra <span>◆</span> Day XIII</p>
+        <h1>The First Ring</h1>
+        <div id="options">
+          <button id="watch" disabled>Preparing…</button><button id="fight" disabled>Take control</button>
+        </div>
+      </section>
+      <section id="status" hidden>
+        <div id="player">
+          Abhimanyu<meter id="life" max="100" value="100" aria-label="Life"></meter
+          ><meter id="stamina" max="100" value="100" aria-label="Stamina"></meter>
+        </div>
+        <div id="captain">
+          Spear Captain<meter id="foe" max="100" value="100" aria-label="Captain life"></meter>
+        </div>
+        <strong id="cue"></strong>
+        <div id="controls">
+          <div class="move">
+            <button data-code="KeyA">←</button><button data-code="KeyW">↑</button
+            ><button data-code="KeyS">↓</button><button data-code="KeyD">→</button>
+          </div>
+          <button data-code="KeyJ">Strike</button><button data-code="KeyK">Parry</button
+          ><button data-code="Space">Dodge</button>
+        </div>
+        <small>WASD　 Move　　 J　 Strike　　 K　 Parry　　 Space　 Dodge</small>
+      </section>
+      <div id="timeline" hidden></div>
+      <dialog>
+        <h2>Paused</h2>
+        <button id="resume">Resume</button><button id="exit">End session</button>
+      </dialog>
+    </main>
+    <script type="module" src="./duel3d/main.js"></script>
+  </body>
+</html>
