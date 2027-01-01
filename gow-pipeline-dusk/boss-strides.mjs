@@ -1,3 +1,6 @@
+import {swordForm,swordTiming,sourceFrame} from './native-rig/sword-forms.mjs'
+import {gadaTiming,gadaFrame} from './native-rig/gada-forms.mjs'
+import {decode64} from './akasha/bytes.mjs'
 import bank from './motion/boss-native.json' with {type:'json'}
 
 // Times here are native 30 Hz source frames. The middle key is the instant
@@ -22,7 +25,7 @@ export const swings = {
 }
 
 export function unpack(samples) {
-  return new Float32Array(Uint8Array.from(atob(samples),x=>x.charCodeAt(0)).buffer)
+  return new Float32Array(decode64(samples).buffer)
 }
 export {bank}
 const paths = Object.fromEntries(Object.entries(bank).map(([id,c])=>[id,unpack(c.root)]))
@@ -42,6 +45,7 @@ export function rootStep(id,start,end) {
 }
 
 export function strikeFrame(a,age) {
+  if(a.form)return a.form.gada?gadaFrame(a,age):sourceFrame(a,age)
   const [,start,hit,end]=swings[a.id]
   const {stroke,run}=a
   if(age<=stroke.hit)return mix(start,hit,(age-run)/(stroke.hit-run))
@@ -71,7 +75,15 @@ export function forwardWeight(speed=0){
   return 1-x*x*(3-2*x)
 }
 
-export function commit(id,stroke,gap,chase,reply,retreat=0) {
+export function commit(id,stroke,gap,chase,reply,retreat=0,previous=undefined,age=0,heavy=null) {
+  // An explicit previous action (or null at rest) selects sword timing.
+  // The wheel, mace and paired takedowns have separate reach and clocks.
+  const form=heavy??(previous!==undefined&&swordForm(id,gap,previous?.form))
+  if(form){
+    const approach=Math.min(chase?3.75:reply?2.12:1.74,Math.max(0,gap-form.reach))
+    const run=gap>2.90?Math.max(0,approach-1.1)*forwardWeight(retreat)/5.5:0
+    return {...(heavy?gadaTiming(form,stroke,run):swordTiming(form,stroke,previous,run,age)),clip:form.clip,measure:approach,distance:approach,retreat}
+  }
   const [clip,start,hit,,reach]=swings[id]
   const distance=rootStep(clip,start,hit).z
   // A long counter starts with a real running stride. Reserve the attack's
@@ -87,6 +99,16 @@ export function commit(id,stroke,gap,chase,reply,retreat=0) {
 }
 
 export function stride(a,from,to) {
+  if(a.form){
+    // Scale only the floor travel to the committed distance. Keep the
+    // complete upper-body and pelvis keys independent of target motion.
+    const progress=t=>{
+      const u=clamp(t/(a.stroke.hit*.91))
+      return u*u*(3-2*u)
+    }
+    const length=a.distance??a.advance??0
+    return {x:0,z:length*(progress(to)-progress(from))}
+  }
   const step=rootStep(a.clip,strikeFrame(a,from),strikeFrame(a,to))
   if(a.run>0 && from<a.run) {
     const run=n=>Math.max(0,Math.min(n,a.run))*55

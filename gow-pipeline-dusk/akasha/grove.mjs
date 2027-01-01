@@ -1,3 +1,4 @@
+import {sliceBudget,yieldTask} from './loading.mjs'
 import {perimeter} from './woods.mjs'
 // Living silhouettes on the edges of the chariot road. Sizes are in metres.
 // Families share topology at a distance, but grow different trunks close up.
@@ -334,7 +335,7 @@ function leaves(clock,atlas,sky){
  return {shader,depth}
 }
 
-export function windbreak(group,soil,sky,clock,atlas,striae,plant,sun,patra,trunks,scan){
+export async function windbreak(group,soil,sky,clock,atlas,striae,plant,sun,patra,trunks,scan){
  const surface=scan&&cortex(scan)
  const shoots=patra&&sprigs(group,leafLight(clock,sky,sun,patra))
  const rnd=seed(4472)
@@ -354,18 +355,23 @@ export function windbreak(group,soil,sky,clock,atlas,striae,plant,sun,patra,trun
     if(abs(Math.hypot(a,b)-20.45)>2.06)hedges.push([a,b,.12+rnd()*.24])
    }
  }
- for(const p of [[8.5,3.7,.25],[9.4,3.3,.12],[-10.31,-4.54,.13],[10.3,-2.52,.18],[-8.91,2.35,.23],[-9.09,2.02,.13],[3.6,11.36,.18],[-7.33,9.1,.26]])hedges.push(p)
- function add(set,n,large,coarse,bush){
+ // Thorns fringe the churned ground. Keep the stagger and roll
+ // lanes open, including on the near side of the southern banyan.
+ for(const p of [[12.35,4.83,.25],[12.74,4.41,.12],[-12.1,-5.42,.13],[12.64,-3.18,.18],[-12.96,2.53,.23],[-13.07,2.12,.13],[3.74,12.67,.18],[-8.45,10.44,.26]])hedges.push(p)
+ const budget=sliceBudget()
+ async function add(set,n,large,coarse,bush){
+   if(budget())await yieldTask()
    const geos=grow(n,large,coarse,bush)
+   if(budget())await yieldTask()
    const pair=geos.map((g,i)=>new T.InstancedMesh(g,i?shader:bark,set.length))
-   set.forEach(([x,z,s],i)=>{
+   set.forEach(([x,z,s,height,yaw],i)=>{
     const scale=bush?.53+rnd()*.14:large?1:.68+rnd()*.55
     const rot=rnd()*two
-    const m=new T.Matrix4().makeRotationY(rot).scale(v(s,s*scale,s)).setPosition(x,0,z)
+    const m=new T.Matrix4().makeRotationY(yaw??rot).scale(v(s,height??s*scale,s)).setPosition(x,0,z)
     // A continuous 3.96 m wide chariot road, with room overhead for the
     // gilt standard. Rotate irregular crowns before moving whole trees.
     const r=Math.hypot(x,z)
-    if(abs(r-20.45)<2.6+(large?13:10)*s){
+    if(yaw==null&&abs(r-20.45)<2.6+(large?13:10)*s){
      let best=Infinity,yaw=rot,shift=0
      const p=v(),axes=v(s,s*scale,s)
      const side=r<20.45?-1:1
@@ -424,10 +430,10 @@ export function windbreak(group,soil,sky,clock,atlas,striae,plant,sun,patra,trun
      o.computeBoundingSphere();group.add(o)
    })
  }
- add([trees[6]],3615,true,false,false)
- for(let i=0;i<3;i++)add([trees[i],trees[3+i]],2864+i*257,false,false,false)
- for(let i=0;i<2;i++)add(trees.slice(7).filter((_,j)=>j%2===i),3814+i*547,false,true,false)
- add(hedges,1374,false,true,true)
+ await add([trees[6]],3615,true,false,false)
+ for(let i=0;i<3;i++)await add([trees[i],trees[3+i]],2864+i*257,false,false,false)
+ for(let i=0;i<2;i++)await add(trees.slice(7).filter((_,j)=>j%2===i),3814+i*547,false,true,false)
+ await add(hedges,1374,false,true,true)
  shoots?.mount()
 }
 

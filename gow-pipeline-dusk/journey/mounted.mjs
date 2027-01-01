@@ -52,7 +52,8 @@ function notes(s){
    pose.duck=.84*smooth(t,6.91,8.43)
  }else{
    const age=a?s.time-a.start:0
-   pose.draw=.548+(a?.hit&&!a.released?.452*smooth(age,0,min(.371,a.hit-1/30)):0)
+   const draw=a?.draw??1
+   pose.draw=a?.hit&&!a.released?mix(.548,draw,smooth(age,0,min(.371,a.hit-1/30))):.548
    pose.release=s.time-s.releaseAt
    pose.guard=smooth(s.ward??0)
    const hit=s.time-(s.bowBlock?.t??-10)
@@ -88,7 +89,7 @@ function notes(s){
  const release=blend(released,.014,.125,.168,.297)
  if(released>=0 && id!=='wreck'){
    const recover=id==='charge'||id==='bull'?.172:pose.draw
-   pose.draw=mix(mix(1,.27,smooth(released,.034,.16)),recover,smooth(released,.174,.306))
+   pose.draw=mix(mix(s.lastDraw??1,.27,smooth(released,.034,.16)),recover,smooth(released,.174,.306))
  }
  pose.releasePose=release
  pose.draw=clamp(pose.draw*(1-.95*pose.guard)*(1-.654*pose.duck))

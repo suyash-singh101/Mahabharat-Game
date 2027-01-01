@@ -1,3 +1,5 @@
+import {gameModel,stageMedia} from './delivery/client.mjs'
+import {yieldTask} from './akasha/loading.mjs'
 import {raiseStandards} from './akasha/flying-silk.mjs'
 import {wheelwind} from './akasha/wheelwind.mjs'
 import {loadRanges} from './akasha/distance.mjs'
@@ -5,8 +7,8 @@ import {kundala} from './akasha/kundala.mjs'
 import {reserve} from './akasha/reserve.mjs'
 import {flank} from './akasha/deployment.mjs'
 import {retinue,retinueSource} from './akasha/retinue.mjs'
-import {shareStorage,portraitImages} from './akasha/storage.mjs'
-import {muster} from './akasha/faces.mjs'
+import {prepareStorage,portraitImages} from './akasha/storage.mjs'
+import {muster,portraitSource} from './akasha/faces.mjs'
 import {lashes} from './akasha/lashes.mjs'
 import {waterFilm} from './akasha/tears.mjs'
 import {thermal,sites as pyres} from './akasha/agni.mjs'
@@ -29,7 +31,7 @@ import * as THREE from 'three'
 import { loadGpuTexture } from './akasha/ktx2.mjs'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { upgradeGoWMaterials, createCalibrationMaterials, updateMaterialUniforms } from './materials.js'
+import { prepareMaterials, createCalibrationMaterials, updateMaterialUniforms } from './materials.js'
 
 const V = THREE.Vector3
 const PI = Math.PI
@@ -195,7 +197,7 @@ async function loadHero(parent, ps4, resources, portrait) {
       }
     }
   }
-  const [glb, ...maps] = await Promise.allSettled([new GLTFLoader().register(resources.portraits.plugin).loadAsync(path), ...requests])
+  const [glb, ...maps] = await Promise.allSettled([gameModel(new GLTFLoader().register(resources.portraits.plugin),path), ...requests])
   if (glb.status === 'rejected') throw glb.reason
   const model = glb.value.scene
   parent.add(model)
@@ -546,13 +548,15 @@ async function abhimanyu(root, giBridge, froxelFog, resources, ps4, portrait=fal
   model.updateMatrixWorld(true)
   const rig = rigOf(model)
   const flutter = portrait ? null : addCrest(model, rig)
+  await yieldTask()
   const features = portrait ? bindPortrait(model,giBridge,resources,portrait!=='Casting',portrait==='After') : null
   const idle = readyPose(model, rig, !ps4)
   idle(0)
   flutter?.(0)
-  upgradeGoWMaterials(model, giBridge, froxelFog)
+  await prepareMaterials(model, giBridge, froxelFog)
 
   if(portrait)blendCollar(model)
+  await yieldTask()
   const posed = boundsOf(fit)
   const height = posed.max.y - posed.min.y
   if (!(height > 0 && Number.isFinite(height))) throw new Error('Abhimanyu has no measurable posed height')
@@ -842,7 +846,7 @@ function formation(band, name, geo, mat, copies, cast) {
   band.add(draw)
 }
 
-function armies(root, terrain, company) {
+async function armies(root, terrain, company) {
   const soil = groundSampler(terrain)
   const force=buildArmy(company)
   const infantry = warrior(true), distant = warrior(false), tuskers = elephant()
@@ -876,7 +880,7 @@ function armies(root, terrain, company) {
     { depth: 12, inner: 4.52, outer: 14, rows: 2, files: 13, flags: 3, bulls: 0 },
     { depth: 28, inner: 6.25, outer: 25, rows: 3, files: 31, flags: 5, bulls: 3 },
   ]
-  bands.forEach(({ depth, inner, outer, rows, files, flags, bulls }, index) => {
+  for (const [index,{depth,inner,outer,rows,files,flags,bulls}] of bands.entries()){
     const band = group(root, 'Battleline ' + depth + ' m', 0, 0, -depth)
     const shadow = true
     const line = [], standards = [], beasts = [], carts = [], weapons = []
@@ -929,14 +933,14 @@ function armies(root, terrain, company) {
     formation(old, 'Raised lances', lance, ranks, weapons, shadow)
     formation(old, 'War elephants and howdahs', tuskers, ranks, beasts, shadow)
     const fresh=group(band,'Kaurava ranks')
-    force.populate({old,fresh,index,depth,rows,files,line,weapons,beasts,lance,shadow,formation,soil})
+    await force.populate({old,fresh,index,depth,rows,files,line,weapons,beasts,lance,shadow,formation,soil})
     formation(old, 'Chariot flank', wheel, ranks, carts, shadow)
     formation(band, 'Standards', staff, ranks, standards, shadow)
     const flagsAtTop = standards.map((p, i) => ({
       ...p, y: p.y + p.size * 4.27, color: [0xc86312,0xa42312,0x402434,0xb4140b,0x771712][(i*3+index)%5],
     }))
     silk.forEach((g,i)=>formation(band,'Company colours',g,banner,flagsAtTop.filter((_,j)=>(j+index)%6===i),shadow))
-  })
+  }
   const ranksBeyond=spiral(root,soil,{formation,staff,banner,ranks,time,distant:company.distant,mounted:company.mounted})
   const volleys=company.live(root)
   const flights=ranksBeyond.flights
@@ -944,66 +948,113 @@ function armies(root, terrain, company) {
 }
 
 
-export async function createKurukshetraStage(scene, giBridge, froxelFog, terrain,{reserves=false}={}) {
+export async function createKurukshetraStage(scene, giBridge, froxelFog, terrain,{reserves=false,campaignOnly=false,roadAssets,formations,onProgress=()=>{}}={}) {
   const root = group(null, 'Kurukshetra')
   const resources = stageResources(root, giBridge)
   const roll = tracks(terrain)
   terrain.sealTrails?.()
-  const [hero,nativeHero,relief,bull,car,heat,company,detail,mounted,advance]=await Promise.all([
-    abhimanyu(root,giBridge,froxelFog,resources,false,'After',{scale:1,y:0}),
-    loadNative(root,giBridge,resources),
+  let portrait
+  const castReady=Promise.all([
+    campaignOnly?null:abhimanyu(root,giBridge,froxelFog,resources,false,'After',{scale:1,y:0}),
+    loadNative(root,giBridge,resources,campaignOnly?geometry=>{portrait=portraitSource(geometry)}:null),
     loadRelief(),gajaSource(),
-    ratha(root,groundSampler(terrain),giBridge),thermal(),retinueSource(),loadRanges(),retinueSource('Yutha'),reserves?retinueSource('Reserve'):null,raiseStandards(resources),
+    ratha(root,groundSampler(terrain),giBridge,'road',roadAssets),thermal(),retinueSource('Retinue',formations),loadRanges(),retinueSource('Yutha',formations),reserves?retinueSource('Reserve'):null,raiseStandards(resources),
   ])
+  stageMedia('Enemies/Vanguard-Einherjar.glb')
+  const [hero,nativeHero,relief,bull,car,heat,company,detail,mounted,advance]=await castReady
   resources.portraits.clear()
+  onProgress(.30,'Forming the ranks')
+  await yieldTask()
   const soil=groundSampler(terrain)
   const chariotWake=wheelwind(terrain)
   const locations=pyres.map(([x,z,s])=>new THREE.Vector4(x,soil(x,z)+.076,z,s))
   scene.userData.thermal={heat,locations}
   froxelFog.plumes(locations)
   giBridge.sharedUniforms.uHearth.value=[2,3,9,10].map(i=>locations[i])
-  const army=armies(root,terrain,retinue(company,resources,relief.hammer,terrain.plant,mounted))
+  const army=await armies(root,terrain,retinue(company,resources,relief.hammer,terrain.plant,mounted))
   const {staff,banner,silk:cuts}=army.flags
   const closing=advance&&reserve(root,company,advance,resources,relief.hammer,soil,terrain.plant,staff,banner,cuts,formation,terrain,froxelFog)
   army.select(true)
   wreckage(group(root,'Chariot wreck',5.42,0,-.55),giBridge)
+  onProgress(.36,'Fitting the armour')
+  await yieldTask()
   const fight=await createCombat({hero,nativeHero,scene,root,soil:groundSampler(terrain),portraits:true})
   const silk=uttariya(root,nativeHero)
   const hem=dhoti(root,nativeHero,giBridge)
+  stageMedia('Akasha/Striae.ktx2','Akasha/Patra.ktx2','Akasha/Cortex.ktx2',
+    'Akasha/Banyan.bin','Dusk/Rail.glb','Dusk/Coals.glb')
+  onProgress(.41,'Preparing the elephants')
+  await yieldTask()
   const march=await elephants(root,bull,fight,car.driver,scene.userData.footing??soil)
-  const cast=muster(fight,giBridge,resources,[
+  onProgress(.46,'Fitting the riders')
+  await yieldTask()
+  const cast=await muster(fight,giBridge,resources,[
     [7,{group:car.driver.root,node:k=>car.driver.root.getObjectByName(k)}],[5,car.archer],...march.crew,
-  ])
+  ],portrait)
   // Journey adds its teams after construction. Give them the same
   // expression rig and occlusion pass as the cast in the central ring.
-  root.userData.attachDriver=(driver,role)=>{
+  root.userData.attachDriver=async(driver,role)=>{
     const id=role==='prince'?10:9
     const unit={group:driver.root,node:k=>driver.root.getObjectByName(k)}
-    cast.board(id,unit)
+    await cast.board(id,unit)
     march.crew.push([id,unit])
-    upgradeGoWMaterials(driver.root,giBridge,froxelFog)
+    await prepareMaterials(driver.root,giBridge,froxelFog)
   }
-  for(const actor of [hero,nativeHero]){
-    groomPortrait(actor.model,giBridge,resources)
+  onProgress(.51,'Dressing the prince')
+  const principals=hero?[hero,nativeHero]:[nativeHero]
+  for(const actor of principals){
+    await yieldTask()
+    await groomPortrait(actor.model,giBridge,resources)
+    await yieldTask()
     waterFilm(actor.model,resources)
-    lashes(actor.model,resources)
+    await yieldTask()
+    await lashes(actor.model,resources)
   }
+  await yieldTask()
   forgeTalwar(nativeHero.model)
-  forgeTalwar(hero.model)
-  lineDhal(hero.model);lineDhal(nativeHero.model)
-  upgradeGoWMaterials(root,giBridge,froxelFog)
+  if(hero){forgeTalwar(hero.model);lineDhal(hero.model)}
+  lineDhal(nativeHero.model)
+  await yieldTask()
+  await prepareMaterials(root,giBridge,froxelFog)
+  await yieldTask()
   resources.textures.add(relief.hammer)
   resources.textures.add(relief.hide)
   resources.textures.add(relief.teak)
   resources.textures.add(relief.dermis)
   resources.textures.add(relief.folds)
   applyRelief(root,relief)
-  const earrings=[hero,nativeHero].map(actor=>kundala(actor,giBridge,resources))
+  const earrings=principals.map(actor=>kundala(actor,giBridge,resources))
+  onProgress(.55,'Planting the grove')
+  await yieldTask()
   const landscape=await surround(root,groundSampler(terrain),giBridge.sunLight,terrain.plant,giBridge)
-  fight.addEffects()
-  root.userData.pooled=shareStorage(root)
+  fight.addEffects({campaignOnly})
+  await yieldTask()
+  root.userData.pooled=await prepareStorage(root)
   const key=new THREE.PointLight(0xffe0c4,1.26,5.6,2)
   key.name='Bounce off the sand'
+  const right=new THREE.Vector3(),towardEye=new THREE.Vector3()
+  const rim=giBridge.rimLight
+  // Keep the shape of the reflected sky and the sand bounce consistent
+  // around the winding road. The sun and the field probe stay world-fixed.
+  function lightActor(active,camera,toggles){
+    const origin=active.root.position
+    const view=camera.matrixWorld.elements
+    right.set(view[0],0,view[2]).normalize()
+    towardEye.set(-right.z,0,right.x)
+    const close=1-THREE.MathUtils.smoothstep(camera.position.distanceTo(origin),2.3,3.8)
+    key.intensity=(1.34-.39*close)*(toggles?.bounce??6.19)
+    key.position.copy(origin).addScaledVector(right,-.92-.62*close).addScaledVector(towardEye,1.47-.26*close)
+    key.position.y+=toggles?.lightY??2.67
+    if(toggles?.lightX!=null)key.position.x=origin.x+toggles.lightX
+    if(toggles?.lightZ!=null)key.position.z=origin.z+toggles.lightZ
+    key.color.set(toggles?.sand??0xffdfc8)
+    active.features.setLamp(key.position)
+    rim.target.position.copy(origin)
+    rim.target.position.y+=1.41
+    rim.position.copy(rim.target.position).addScaledVector(right,1.96).addScaledVector(towardEye,-1.58)
+    rim.position.y+=1.52
+    giBridge.sharedUniforms.uGiRimDir.value.subVectors(rim.position,rim.target.position).normalize()
+  }
   root.add(key)
   scene.add(root)
   return {
@@ -1026,27 +1077,22 @@ export async function createKurukshetraStage(scene, giBridge, froxelFog, terrain
         // The journey poses the same cast and sets the camera before lighting.
         if(!campaign)fight.update(time,camera,dt)
         if(nativeHero.root.visible)nativeHero.plates()
-        silk.tick(dt,time,campaign??fight.boss.bout?.s)
-        hem.tick(dt,time,campaign??fight.boss.bout?.s)
-        const active=nativeHero.root.visible?nativeHero:hero
+        const state=campaign??fight.boss?.bout?.s
+        silk.tick(dt,time,state)
+        hem.tick(dt,time,state)
+        const active=!hero||nativeHero.root.visible?nativeHero:hero
         cast(time,active)
         for(const tick of earrings)tick(time)
-        key.intensity=1.26*(toggles?.bounce??6.19)
-        key.position.copy(active.root.position)
-        key.position.y+=toggles?.lightY??2.43
-        key.position.z+=toggles?.lightZ??1.26
-        key.position.x+=toggles?.lightX??.955
-        key.color.set(toggles?.sand??0xffd4b0)
-        active.features.setLamp(key.position)
+        lightActor(active,camera,toggles)
         landscape(time)
         army.tick(time)
-        closing?.(fight.boss.bout?.s,time,toggles)
+        closing?.(fight.boss?.bout?.s,time,toggles)
         if(!campaign){
-          car.update(time,!fight.boss.active)
+          car.update(time,!fight.boss?.active)
           chariotWake({time,elapsed:time,mounted:true},null,[car])
         }
         march(time)
-        if(!campaign&&!fight.boss.active)roll(dt,toggles?.groundTrails!==false)
+        if(!campaign&&!fight.boss?.active)roll(dt,toggles?.groundTrails!==false)
       },
       dispose:resources.dispose
   }

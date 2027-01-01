@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {readArabian} from './arabian.mjs'
 import {equineFace} from './chanfron.mjs'
-import {prepareHorse} from './ashva.mjs'
+import {prepareHorse,prepareTeam} from './ashva.mjs'
 import {fascia} from './fascia.mjs'
 import {team} from './hoof-road.mjs'
 process.chdir(fileURLToPath(new URL('..',import.meta.url)))
@@ -20,12 +20,11 @@ const motion=readArabian(bytes('assets/Akasha/Arabian.bin')),cache=bytes('assets
 const {abs,sin,cos,min,max,PI}=Math
 const V=(...p)=>new T.Vector3(...p),v=V()
 const cart=new T.Group()
-async function actor(seed){
- const root=(await load.parseAsync(bytes('../public/charge-ultra/models/warhorse_bay.glb'))).scene
+const model=()=>load.parseAsync(bytes('../public/charge-ultra/models/warhorse_bay.glb'))
+const build=await prepareTeam(await model())
+function actor(seed){
+ const {model:root,mount:body,face}=build()
  root.updateMatrixWorld(true)
- const body=root.getObjectByName('WarhorseMesh')
- prepareHorse(body)
- const face=equineFace(body)
  const flex=fascia(body,cache)
  for(const m of [body,face.mesh]){
    const {attributes,index}=m.geometry
@@ -44,7 +43,27 @@ async function actor(seed){
  }
  return {root,body,flex,face,seed,motion,hoof}
 }
-const horses=await Promise.all([actor(0),actor(1)])
+const horses=[actor(0),actor(1)]
+{
+ // Match the offline sculpt byte for byte, with separate animated bones.
+ const reference=(await model()).scene.getObjectByName('WarhorseMesh')
+ prepareHorse(reference)
+ const face=equineFace(reference)
+ for(const h of horses)for(const [a,b] of [[h.body,reference],[h.face.mesh,face.mesh]]){
+   assert.deepEqual(a.geometry.index.array,b.geometry.index.array)
+   for(const [key,attr] of Object.entries(b.geometry.attributes)){
+     assert.deepEqual(a.geometry.attributes[key].array,attr.array,key)
+   }
+   assert.equal(a.skeleton,h.body.skeleton)
+ }
+ const [left,right]=horses
+ assert.notEqual(left.body.geometry,right.body.geometry)
+ assert.notEqual(left.body.skeleton,right.body.skeleton)
+ const lid=h=>h.body.skeleton.getBoneByName('UpperL').quaternion
+ const before=lid(right).clone()
+ left.face.animate(2.6,0,0)
+ assert(!lid(left).equals(before)&&lid(right).equals(before))
+}
 const road=1/20.45
 const soil=(x,z)=>.033*sin(x*1.37+z*.17)+.016*cos(z*1.13)+.019*sin(.158*x)*sin(2.21*z)
 const mm=x=>Math.round(x*10000)/10

@@ -1,3 +1,5 @@
+import {gameModel} from './delivery/client.mjs'
+import {yieldTask} from './akasha/loading.mjs'
 import {flankBull} from './akasha/deployment.mjs'
 import {createDrill} from './drill.mjs'
 import {finish} from './fighter-finish.mjs'
@@ -7,9 +9,9 @@ import {material} from './enemy-line.mjs'
 import motion from './motion/hero.json' with {type:'json'}
 import {createEffects} from './effects.mjs'
 import {dressEnemy} from './champions.mjs'
-import {equip} from './native-rig/formation.mjs'
+import {buildEquipment} from './native-rig/formation.mjs'
 import {encounters} from './native-rig/encounters.mjs'
-import {createWeaponRig} from './grip.mjs'
+import {createWeaponRig,fitSoldier} from './grip.mjs'
 import {createBossStage} from './boss-stage.mjs'
 export const duration=16.5
 export const chapters=[[0,'First rank'],[2.02,'The counter'],[4.98,'Arrow flight'],[6.6,'War elephant'],[8.98,'Second rank'],[11.95,'The opening'],[13.63,'Last volley']]
@@ -49,9 +51,9 @@ function place(root,soil,x,z,yaw) {
  root.position.set(x,soil(x,z)-(root.name==='Abhimanyu'?.019:.009),z)
  root.rotation.y=yaw
 }
-function clipPlayer(gltf){
- const mixer=new T.AnimationMixer(gltf.scene)
- const actions=Object.fromEntries(gltf.animations.map(c=>{
+function clipPlayer(model,animations){
+ const mixer=new T.AnimationMixer(model)
+ const actions=Object.fromEntries(animations.map(c=>{
   const a=mixer.clipAction(c).setLoop(T.LoopOnce,1).play()
   a.paused=a.clampWhenFinished=true
   a.weight=0
@@ -71,29 +73,30 @@ function clipPlayer(gltf){
 export async function soldier(name,root,loader,rank=-1,portraits=false){
  const group=new T.Group()
  group.name=name
- const gltf=await loader.loadAsync('/gow-pipeline-dusk/assets/Enemies/'+name+'.glb')
- const detail=finish(material('fighters',{value:0}),name,gltf.scene,rank,portraits)
- gltf.scene.traverse(o=>{
-   const index=gltf.parser.associations.get(o)?.nodes
+ // Retain the scene for node lookup, without keeping the loader's
+ // binary chunk, parse caches and original materials on every soldier.
+ const {scene:model,animations,parser:{associations}}=await gameModel(loader,'/gow-pipeline-dusk/assets/Enemies/'+name+'.glb')
+ await yieldTask()
+ const detail=finish(material('fighters',{value:0}),name,model,rank,portraits)
+ model.traverse(o=>{
+   const index=associations.get(o)?.nodes
    if(index!=null)o.userData.castIndex=index
    if(!o.isMesh)return
    o.castShadow=o.receiveShadow=true
    if(o.isSkinnedMesh)o.frustumCulled=false
    if(o.geometry.attributes.color)o.material=detail
  })
- const gear=dressEnemy(name,gltf.scene,rank)
- group.add(gltf.scene);root.add(group)
- if(rank>=0){
-   const kit={group,gear,node:key=>gltf.scene.getObjectByName(key)}
-   return kit
- }
+ const gear=dressEnemy(name,model,rank)
+ group.add(model);root.add(group)
+ const node=key=>model.getObjectByName(key)
+ if(rank>=0)return {group,gear,node}
  // The mixer can skip writes when consecutive times are identical. Restore
  // the authored sample before evaluating a procedural override or paused frame.
  const bones=[]
- if(!name.startsWith('Elephant'))gltf.scene.traverse(j=>{
+ if(!name.startsWith('Elephant'))model.traverse(j=>{
    if(j.isBone||j.name==='LanceGrip')bones.push([j,j.position.clone(),j.quaternion.clone()])
  })
- const sample=clipPlayer(gltf)
+ const sample=clipPlayer(model,animations)
  function play(key,t,layer,clock=t){
    for(const [j,p,q] of bones){j.position.copy(p);j.quaternion.copy(q)}
    sample(key,t)
@@ -102,7 +105,7 @@ export async function soldier(name,root,loader,rank=-1,portraits=false){
    gear.update(clock)
  }
  const saveJoint=j=>bones.push([j,j.position.clone(),j.quaternion.clone()])
- return {group,gear,play,saveJoint,animations:gltf.animations,node:key=>gltf.scene.getObjectByName(key)}
+ return {group,gear,play,saveJoint,animations,node}
 }
 function cue(foe,t,events,offset=0){
  let prev=0
@@ -121,12 +124,32 @@ export async function createCombat({hero,nativeHero,root,scene,soil,loader=new G
  const [foes,clothing,library]=await Promise.all([
    Promise.all(names.map(name=>soldier(name,root,loader,-1,portraits))),
    nativeHero?Promise.all(['Spearman-A','Spearman-B','Spearman-A'].map((name,i)=>soldier(name,root,loader,i,portraits))):[],
-   nativeHero?loader.loadAsync('/gow-pipeline-dusk/assets/Enemies/Vanguard-Einherjar.glb'):null
+   nativeHero?gameModel(loader,'/gow-pipeline-dusk/assets/Enemies/Vanguard-Einherjar.glb'):null
  ])
- const unit=clothing.map((kit,i)=>equip(kit,library,i))
+ // Avoid capturing the full source GLB in the combat controller scope.
+ const unit=[]
+ for(let i=0;i<clothing.length;i++){
+   await yieldTask()
+   unit.push(await buildEquipment(clothing[i],library,i))
+ }
+ await yieldTask()
  for(const f of unit){
    f.group.visible=false
    f.group.traverse(o=>{if(o.isMesh&&!o.material?.transparent)o.renderOrder=-3})
+ }
+ // The campaign drives its own attacks. It never seeks the standalone
+ // 16-second duel, samples its legacy rig or plays its baked contacts.
+ if(!hero){
+   for(const foe of foes.slice(0,4)){
+     const grip=fitSoldier(foe),sample=foe.play
+     foe.play=(name,t,layer,clock)=>{
+       sample(name,t,layer,clock)
+       grip?.fit(name,t)
+     }
+   }
+   let effects
+   return {hero:nativeHero,unit,foes,soil,get effects(){return effects},
+     addEffects(){effects=createEffects(root,{soil})}}
  }
  const rig=createWeaponRig({hero,foes})
  foes.slice(0,4).forEach((foe,index)=>{
@@ -269,8 +292,12 @@ export async function createCombat({hero,nativeHero,root,scene,soil,loader=new G
  }
  return {hero,foes,unit,poseHero,record,report,update,contacts,soil,get effects(){return fx},
    get drill(){return drill??=createDrill({hero,foes,poseHero,contacts,place,soil,fx})},get boss(){return boss},
-   addEffects(){
+   addEffects({campaignOnly=false}={}){
      fx=createEffects(root,{contacts,ribbon,arrows,soil,elephantZ})
+     // Journey owns its fighter, collision samples, cloth fit and effects
+     // cues. The standalone stages need their own controllers, but keeping
+     // both sets alive in the campaign also retains every sampled edge.
+     if(campaignOnly)return
      boss=createBossStage({root,hero,foes,poseHero,place,soil,fx,blade,tip,disc,shield,skeleton})
      if(nativeHero){
        boss.setNative?.(nativeHero)

@@ -40,7 +40,7 @@ export function stampede(files,terrain,resources,uniforms){
  for(const p of files){
   const {arc,end}=p.take
   // Floor strikes in navMoveF, relative to its returning left boot.
-  const contact=end>31?[4,14,24,36,42]:[4,14,21]
+  const contact=end>31?[4,14,24,36,42]:end<21?[4,14]:[4,14,21]
   for(let i=0;i<contact.length;i++){
    const n=contact[i],dist=arc[n]*p.size+.013
    const side=(i%2?-.145:.154)*p.size

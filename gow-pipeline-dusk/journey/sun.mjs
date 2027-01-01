@@ -4,8 +4,8 @@ import {standoff} from './cart.mjs'
 
 const {hypot,sin,cos,max,min}=Math
 
-// The tempo belongs to the implement. The club crosses the enemy on
-// its way down, but the wave is only released when it meets the ground.
+// The tempo belongs to the implement. The gada releases the wave from its
+// last and widest sweep, at the height of the wheel.
 export const rhythm={
  sword:{hit:.362,link:.652,end:.833,speed:1},
  wheel:{hit:.478,link:.789,end:1.029,speed:1},
@@ -15,6 +15,13 @@ const travel={sword:.288,wheel:.357,mace:.391}
 const reach=4.31
 export const groundBeat=.104
 
+// The edge can catch an outstretched arm before the shield bearer’s
+// centre enters the circle. Decide once, while everyone is still standing.
+export function groupSweep(s,primary){
+ return s.men.some(p=>p!==primary&&p.hp&&!p.entering&&
+   hypot(p.x-s.hero.x,p.z-s.hero.z)<reach+.9)
+}
+
 // During an empty swing the edge still carries the Sun. Never infer a
 // sword contact from this point. It only gives the wave its source.
 function source(s,rig){
@@ -22,17 +29,14 @@ function source(s,rig){
  if(!rig)return vec(x+sin(yaw)*1.171,1,z+cos(yaw)*1.171)
  if(s.weapon==='sword')return rig.contacts.weapon.now.at(-1).clone()
  if(s.weapon==='wheel')return rig.leverage.wheel.edge()
- const p=rig.contacts.weapon.now[0].clone()
- p.y=rig.world.soil(p.x,p.z)+.018
- return p
+ return rig.contacts.weapon.now[0].clone()
 }
 
 export function radiate({s,emit,rig,shock},a,touch){
  if(a.cast)return
- const slam=s.weapon==='mace'
  const age=s.time-a.start-a.hit
- if(slam?age<groundBeat:!touch&&age<.001)return
- const origin=!slam&&touch?.point?touch.point.clone():source(s,rig)
+ if(!touch&&age<.001)return
+ const origin=touch?.point?touch.point.clone():source(s,rig)
  const {x,z}=s.hero
  // Keep the centre and the edge on the combat clock. A deep hit can
  // hold them for a few frames while sparks continue in real time.
@@ -41,7 +45,7 @@ export function radiate({s,emit,rig,shock},a,touch){
  const wave=s.wave={a,at:s.time,origin,center:vec(x,floor,z),point:origin.clone(),
    duration:travel[s.weapon],radius:0,weapon:s.weapon,fraction:0}
  emit('releaseSun',{weapon:s.weapon,point:origin,serial:a.serial})
- if(slam)shock(a.connected?.82:1.25,a.connected?.05:.086)
+ if(s.weapon==='mace')shock(a.connected?.82:1.25,a.connected?.05:.086)
  return wave
 }
 
@@ -52,7 +56,7 @@ export function expand(s){
  w.fraction=u
  const move=u*(1.461-.461*u)
  w.point.lerpVectors(w.origin,w.center,move)
- const high=w.weapon==='mace'?.064:w.weapon==='wheel'?.726:.926
+ const high=w.weapon==='sword'?.926:.726
  w.point.y=mix(w.origin.y,w.center.y+high,smooth(u,0,.55))
  w.radius=move*reach
  return w
@@ -62,7 +66,6 @@ export function edgeHit({rig},wave,p){
  const {point:c,radius}=wave
  const joints=rig&&!p.cart&&rig.guards[p.i].points
  const shield=!p.cart&&!p.broken&&p.weapon!=='mace'&&p.guard>0
- const slam=wave.weapon==='mace'
  let nearest=Infinity,point
  function check(mark,r){
    const dx=c.x-mark.x,dz=c.z-mark.z
@@ -75,16 +78,10 @@ export function edgeHit({rig},wave,p){
  }
  if(!joints)check(p,p.cart?standoff(p,c):.209)
  else{
-   if(slam){
-     check(joints[5],.131*p.scale)
-     check(joints[6],.131*p.scale)
-   }else{
-     check(joints[1],.268*p.scale)
-     check(joints[2],.231*p.scale)
-     if(shield)check(joints[7],.088*p.scale)
-   }
+   check(joints[1],.268*p.scale)
+   check(joints[2],.231*p.scale)
+   if(shield)check(joints[7],.088*p.scale)
  }
  if(!point)return
- if(rig&&slam)point.y=rig.world.soil(point.x,point.z)+.134
  return {point,wave:true,guard:false,force:1-.38*smooth(radius,.893,reach)}
 }

@@ -1,3 +1,4 @@
+import {exchange,impulse} from './akasha/combat-framing.mjs'
 import {flankBull} from './akasha/deployment.mjs'
 import * as T from 'three'
 import {createBout} from './boss-bout.mjs'
@@ -9,7 +10,7 @@ import {shieldPieces} from './boss-splinters.mjs'
 import {createArrows} from './boss-arrows.mjs'
 
 const {sin,cos,atan2,PI,min,max,exp,floor}=Math
-const {smoothstep}=T.MathUtils
+const {smoothstep,lerp,clamp}=T.MathUtils
 const v=(...a)=>new T.Vector3(...a)
 const forward=yaw=>v(sin(yaw),0,cos(yaw))
 const fade=(x,start,stop)=>1-smoothstep(x,start,stop)
@@ -116,7 +117,7 @@ function signals(root,soil){
 }
 
 function createCamera() {
-  let initialized=false,angle=0,distance=0,wide=0,last=-10,kick=0,sign=1
+  let initialized=false,angle=0,distance=0,wide=0,last=-10,kick=0,sign=1,bank=0,lens=43,height=.51
   const at=v()
   return (s,events,dt,camera,target,steady)=>{
     const {hero,foe,elapsed}=s
@@ -126,7 +127,7 @@ function createCamera() {
       if(strength){kick=strength;last=e.at;sign=e.type==='hurt'||e.type==='parry'?-1:1}
     }
     const age=elapsed-last
-    const shock=steady?0:kick*exp(-age*12)
+    const shock=steady?0:impulse(age,kick)
     const lift=s.lane?smoothstep(s.time-s.lane.begin,0,.48)*fade(s.time-s.lane.at,.30,1.44):0
     const beating=s.state==='won'?smoothstep(s.time-s.ended,.2,1):0
     const fallen=s.state==='lost'?smoothstep(s.time-s.ended,.52,1.25):0
@@ -134,16 +135,20 @@ function createCamera() {
     const ready=s.state==='ready'
     const bearing=atan2(foe.x-hero.x,foe.z-hero.z)
     let desired=bearing-PI/2-.37-.35*finisher-.22*beating
+    const shot=exchange(s,s.range,camera.aspect,steady)
+    const weight=s.state==='fighting'?shot.weight*(1-lift)*(1-finisher):0
+    desired=lerp(desired,bearing-PI+shot.orbit,weight)
     if(s.lane){
       const side=s.lane.normal-.16-desired
       desired+=atan2(sin(side),cos(side))*lift
     }
     const factor=initialized?1-exp(-dt*10):1
-    angle+=atan2(sin(desired-angle),cos(desired-angle))*factor
+    const change=atan2(sin(desired-angle),cos(desired-angle))*factor
+    angle+=initialized?clamp(change,-dt*3.15,dt*3.15):change
     // Leave room for the native stance and the rear boot on a lunge.
     const frame=max(3.97+(s.index===1?.23:0),2.98+.43*s.range)
     const closeParry=camera.aspect<1&&s.intent&&!s.intent.spec.red
-    const aim=max(frame,(s.range+1.62+(closeParry?.46:0))/(.79*camera.aspect))
+    const aim=max(lerp(frame,shot.depth+(s.index===1?.21:0),weight),(s.range+1.62+(closeParry?.46:0))/(.79*camera.aspect))
     const width=Math.max(1,1.34/camera.aspect)
     distance+=(aim-distance)*factor
     wide+=(lift-wide)*factor
@@ -155,16 +160,20 @@ function createCamera() {
     const portrait=1-smoothstep(camera.aspect,.46,1)
     ideal.addScaledVector(axis,.07+.26*beating-.40*fallen-.19*portrait)
     at.lerp(ideal,initialized?1-exp(-dt*16):1)
-    const zoom=(ready?.955:1)-.144*finisher-.052*beating-.02*shock
-    const size=distance*zoom+.27*fallen+wide*1.24*min(1.5,width)+arc*1.12
+    const zoom=(ready?.955:1)-.144*finisher-.052*beating
+    const size=distance*zoom-.64*shock+.27*fallen+wide*1.24*min(1.5,width)+arc*1.12
     const vertical=.51+.65*wide+(s.index===1?.07:0)-.43*finisher+.10*beating+.38*fallen+.44*arc
+    height+=(lerp(vertical,shot.height-at.y+.44*arc,weight)-height)*factor
+    lens+=(lerp(43,shot.fov,weight)-lens)*factor
+    bank+=(shot.bank*weight-bank)*factor
     camera.position.copy(at).addScaledVector(forward(angle),size)
-    camera.position.y+=vertical+.058*shock*sin(age*77)
+    camera.position.y+=height+.614*shock
     if(ready&&!steady)camera.position.addScaledVector(axis,.12*sin(elapsed*.72))
-    target.copy(at).addScaledVector(axis,sign*.046*shock*cos(age*57))
-    target.y+=.019*shock*sin(age*48)
-    if(camera.fov!==43){camera.fov=43;camera.updateProjectionMatrix()}
+    target.copy(at).addScaledVector(axis,sign*shock)
+    target.y+=.17*shock
+    if(Math.abs(camera.fov-lens)>.00005){camera.fov=lens;camera.updateProjectionMatrix()}
     camera.lookAt(target)
+    if(!steady)camera.rotateZ(bank+sign*.183*shock)
     initialized=true
   }
 }

@@ -158,7 +158,6 @@ export function dressCar(vehicle,prince,gi){
  gi?.injectGI(mat,{bounceBoost:1.07,rimSpec:.094})
  const o=new T.Mesh(bodyStock(prince),mat)
  o.name=prince?'Karnikara • Pandava ratha':'Crest • Kaurava ratha'
- o.frustumCulled=false
  o.castShadow=o.receiveShadow=true
  hub.clear()
  hub.add(o)

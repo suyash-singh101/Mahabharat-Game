@@ -7,8 +7,8 @@ import {createVanguard} from './vanguard.mjs'
 export function encounters({boss,hero,nativeHero,unit,scene,root,soil,fx}){
  const floor=scene.userData.footing??soil
  const falls=unit.map(actor=>collapse(actor,floor))
- const group=createVanguard({scene,root,hero:nativeHero,player:boss.fighter,unit,soil,fx,floor})
- const feet=[nativeHero,...unit].map(actor=>[actor.root||actor.group,footing(actor.model,floor)])
+ const feet=new Map([nativeHero,...unit].map(actor=>[actor.root||actor.group,footing(actor.model,floor)]))
+ const group=createVanguard({scene,root,hero:nativeHero,player:boss.fighter,unit,soil,fx,floor,feet})
  function rewind(force=false){
   for(const [,leg] of feet)leg?.reset()
   for(let i=0;i<falls.length;i++)if(force||!unit[i].group.userData.sunkFinal)falls[i].reset()

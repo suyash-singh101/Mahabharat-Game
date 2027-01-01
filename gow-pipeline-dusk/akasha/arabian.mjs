@@ -1,3 +1,4 @@
+import {gameBytes} from '../delivery/client.mjs'
 // Baked from the supplied Arabian Horse by vinish.dev (CC BY 4.0).
 // Retargeted joint curves stay independent of the mesh materials and
 // are shared by both teams. These are not in-place samples of the cart.
@@ -28,10 +29,7 @@ export function readArabian(buffer){
 }
 let loading
 export function motionSource(){
- return loading??=fetch(T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Arabian.bin')).then(async r=>{
-  if(!r.ok)throw Error('Arabian '+r.status)
-  return readArabian(await r.arrayBuffer())
- })
+ return loading??=gameBytes(T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Arabian.bin')).then(readArabian)
 }
 
 // Preserve the velocity at ground contact when the chariot accelerates.

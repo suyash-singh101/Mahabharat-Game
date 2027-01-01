@@ -1,15 +1,9 @@
+import {combatAction,keyAction,padButtons,padType,connectedPad,combatMouse} from '../combat-controls.mjs'
 import {feedback} from './feedback.mjs'
 import {clamp} from './math.mjs'
 
-const keys={
- KeyW:'forward',KeyA:'left',KeyS:'back',KeyD:'right',ArrowUp:'forward',ArrowDown:'back',ArrowLeft:'left',ArrowRight:'right',
- KeyJ:'light',KeyK:'guard',KeyL:'heavy',Space:'dodge',KeyU:'burst',KeyE:'finish',KeyQ:'target',
- ShiftRight:'guard',ShiftLeft:'guard',KeyF:'finish'
-}
-const buttons=['light','heavy','guard']
-const xbox={0:'dodge',1:'finish',2:'light',3:'burst',4:'guard',5:'light',6:'guard',7:'heavy',11:'target'}
-export function controls(canvas,game,options,ui){
- const {s}=game
+export function controls(canvas,session,options,ui){
+ const {s}=session
  const down=new Map(),rumble=feedback()
  const device=name=>{
    if(options.device===name)return
@@ -17,9 +11,9 @@ export function controls(canvas,game,options,ui){
    ui.device?.()
  }
  const select=side=>{
-   if(!ui.select?.(side))game.cycle(side)
+   if(!ui.select?.(side))session.game.cycle(side)
  }
- let pointer=null,padMoving=false
+ let padMoving=false
  const emit=action=>ui.dispatch(action)
  const inFilm=()=>s.mode==='film'||!!ui.inFilm?.()
  const set=(id,action,on,cancelled=false)=>{
@@ -27,24 +21,30 @@ export function controls(canvas,game,options,ui){
      const held=down.get(id)
      if(held){
        down.delete(id)
-       if(!Array.from(down.values()).includes(held))game.press(held,false,cancelled)
+       if(!Array.from(down.values()).includes(held))session.game.press(held,false,cancelled)
      }
    }else if(!ui.open()&&!down.has(id)&&action){
-     down.set(id,action);game.press(action,true)
+     action=combatAction(action,down,s)
+     down.set(id,action);session.game.press(action,true)
    }
  }
  function input(e){
-   if(e.defaultPrevented||e.metaKey||e.altKey||e.ctrlKey||e.repeat)return
-   const {code}=e,active=e.type==='keydown'
-   if(active)device('keys')
-   if(active&&inFilm()&&['Space','Enter','Escape'].includes(code)){
+   const {code}=e,active=e.type==='keydown',action=keyAction(e)
+   // Always release a tracked physical key, even after a modifier or pause.
+   if(!active){set(code,null,false);return}
+   if(e.defaultPrevented||e.metaKey||e.repeat)return
+   if(e.ctrlKey||e.altKey){
+     if(ui.open()||inFilm()||!action||e.ctrlKey&&!code.startsWith('Control'))return
+   }
+   if(code.startsWith('Control'))device('mouse')
+   else if(options.device!=='mouse'||['KeyJ','KeyK','KeyL','KeyQ'].includes(code))device('keys')
+   if(inFilm()&&['Space','Enter','Escape'].includes(code)){
      e.preventDefault();emit(code==='Escape'?'exit':'skip');return
    }
-   if(active&&['Escape','KeyP'].includes(code))return emit('pause')
-   if(active&&code==='KeyM')return emit('mute')
+   if(['Escape','KeyP'].includes(code))return emit('pause')
+   if(code==='KeyM')return emit('mute')
    if(ui.open()){
-     if(!active)set(code,null,false)
-     if(!active||document.activeElement?.matches('input,select,textarea'))return
+     if(document.activeElement?.matches('input,select,textarea'))return
      if(code==='Enter'||code==='Space'){
        e.preventDefault()
        if(!document.activeElement?.matches('button:focus-visible'))emit('confirm')
@@ -58,21 +58,24 @@ export function controls(canvas,game,options,ui){
      }
      return
    }
-   if(!keys[code])return
+   if(!action)return
    e.preventDefault()
-   set(code,keys[code],active)
+   set(code,action,true)
+   // A Space press queues one dodge. Only Shift sustains a keyboard run.
+   if(action==='dodge')set(code,action,false)
  }
  for(const name of ['keydown','keyup'])addEventListener(name,input)
- addEventListener('contextmenu',e=>{if(!ui.open())e.preventDefault()})
- canvas.addEventListener('pointerdown',e=>{
-   if(ui.open())return
-   e.preventDefault()
-   if(e.pointerType!=='mouse'){device('touch');ui.aim?.(e.clientX,e.clientY);return}
+ addEventListener('pointerdown',e=>{
+   if(ui.open()&&!e.target.closest('.guide button'))device(e.pointerType==='mouse'?'mouse':'touch')
+ })
+ const resetMouse=combatMouse(canvas,()=>!ui.open(),set,e=>{
    device('mouse')
-   if(e.button!==2)ui.aim?.(e.clientX,e.clientY)
-   pointer=e.pointerId
-   canvas.setPointerCapture(pointer)
-   set('mouse'+e.button,buttons[e.button],true)
+   if((e.button===0||e.button===1)&&!s.locked)ui.aim?.(e.clientX,e.clientY)
+ })
+ canvas.addEventListener('pointerdown',e=>{
+   if(ui.open()||e.pointerType==='mouse')return
+   e.preventDefault()
+   device('touch');ui.aim?.(e.clientX,e.clientY)
  })
  canvas.addEventListener('wheel',e=>{
    if(ui.open()||!e.deltaY)return
@@ -81,18 +84,7 @@ export function controls(canvas,game,options,ui){
    ui.scrollAt=performance.now()
    device('mouse');select(Math.sign(e.deltaY))
  },{passive:false})
- // Chorded buttons arrive as pointermove, and the last release can be
- // a cancellation with button -1. Release every source on that pointer.
- canvas.addEventListener('pointermove',e=>{
-   if(pointer!==e.pointerId||e.pointerType!=='mouse')return
-   for(const [i,mask] of [1,4,2].entries())set('mouse'+i,buttons[i],!!(e.buttons&mask))
- })
- for(const k of ['pointerup','pointercancel','lostpointercapture'])addEventListener(k,e=>{
-   if(pointer!==e.pointerId)return
-   pointer=null
-   for(let i=0;i<buttons.length;i++)set('mouse'+i,null,false,e.type!=='pointerup')
- })
- function clear(){rumble.clear();down.clear();pointer=null;padMoving=false;game.clearInput();ui.resetTouch?.()}
+ function clear(){rumble.clear();down.clear();resetMouse();padMoving=false;session.game?.clearInput();ui.resetTouch?.()}
  addEventListener('blur',()=>{clear();if((s.mode==='play'||inFilm())&&!options.study)emit('blur')})
  document.addEventListener('visibilitychange',()=>{if(document.hidden){clear();if((!ui.open()||inFilm())&&!options.study)emit('blur')}})
  const was=[]
@@ -110,8 +102,7 @@ export function controls(canvas,game,options,ui){
    emit(key)
  }
  function pad(){
-   let g
-   try{g=Array.from(navigator.getGamepads?.()??[]).find(Boolean)}catch{}
+   const g=connectedPad()
    if(!g){
      if(had){
        had=false;was.length=0;tilt=false;nav=null;current=null
@@ -125,14 +116,14 @@ export function controls(canvas,game,options,ui){
      return
    }
    const x=dead(g.axes[0]||0),z=-dead(g.axes[1]||0)
-   const type=/054c|dualshock|dualsense|playstation|sony interactive/i.test(g.id)?'dual':'pad'
+   const type=padType(g)
    had=true;current=g
    if(x||z)device(type)
    if(ui.open()){
      if(usingPad())menuAxis(x,z)
    }else{
      nav=null
-     if(usingPad()||padMoving&&options.device!=='touch')game.stick(x,z)
+     if(usingPad()||padMoving&&options.device!=='touch')session.game.stick(x,z)
    }
    padMoving=!!(x||z)
    const stick=g.axes[2]||0
@@ -155,7 +146,7 @@ export function controls(canvas,game,options,ui){
        continue
      }
      if(on&&(i===14||i===15)){select(i===14?-1:1);continue}
-     set('pad'+i,xbox[i],on)
+     set('pad'+i,padButtons[i],on)
    }
  }
  function vibrate(events){

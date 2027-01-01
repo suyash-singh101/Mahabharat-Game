@@ -48,7 +48,7 @@ function launch(hz,key,held,lane){
  }
  assert.fail('no release')
 }
-for(const [key,held,lane] of [['light',false,0],['heavy',false,-2.15],['heavy',true,-2.24],['light',true,1.24]]){
+for(const [key,held,lane] of [['light',false,0],['light',false,-2.15],['light',true,-2.24],['light',true,1.24]]){
  const start=launch(120,key,held,lane)
  for(const hz of frequencies){
    const origin=launch(hz,key,held,lane)
@@ -186,8 +186,10 @@ function takeCover(hz){
  for(let i=0;i<hz*3.4;i++){
    if(times.length&&s.age>=times[0]){
      times.shift()
-     press(times.length?'light':'heavy')
+     if(times.length)press('light')
+     else game.press('light')
    }
+   if(!times.length&&s.age>2.08)game.press('light',false)
    const action=run(1/hz)
    if(f.expression.clip==='Block'){
      assert(f.guardMount.root.visible)

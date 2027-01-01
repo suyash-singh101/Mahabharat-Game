@@ -1,3 +1,6 @@
+import {SurfaceLoader} from './delivery/surfaces.mjs'
+import {indexedNormals} from './akasha/cloth-grid.mjs'
+import {yieldTask,sliceBudget} from './akasha/loading.mjs'
 import {roadbed} from './akasha/roadbed.mjs'
 import {xs,zs} from './akasha/grid.mjs'
 import * as THREE from 'three'
@@ -9,7 +12,7 @@ import {chaff} from './akasha/chaff.mjs'
 import {broadhead,arrowFinish} from './akasha/shara.mjs'
 import {sediment} from './akasha/microrelief.mjs'
 import {meadow,lean} from './akasha/cenchrus.mjs'
-import {clayBed,surfaceHeight} from './akasha/bed.mjs'
+import {clayBed,surfaceHeight,rainLevel} from './akasha/bed.mjs'
 import {pebble,detritus} from './akasha/scree.mjs'
 import {siltCache} from './akasha/rajas.mjs'
 import {waterCache} from './akasha/monsoon.mjs'
@@ -113,7 +116,7 @@ function groundPackage() {
   const loadPng=(prop,name,scan=false)=>{
     let loaded,failed
     pending.push(new Promise((resolve,reject)=>{loaded=resolve;failed=reject}))
-    const t=new THREE.TextureLoader().load('/gow-pipeline-dusk/'+(scan?'assets/Akasha/':'soil-')+name+'.png',loaded,undefined,failed)
+    const t=new SurfaceLoader().load('/gow-pipeline-dusk/'+(scan?'assets/Akasha/':'soil-')+name+'.png',loaded,undefined,failed)
     t.name='Kurukshetra '+name
     t.flipY=false;t.colorSpace=THREE.NoColorSpace;t.anisotropy=4
     t.wrapS=t.wrapT=THREE.RepeatWrapping
@@ -126,7 +129,7 @@ function groundPackage() {
       if(!srgb)t.wrapS=t.wrapT=THREE.RepeatWrapping
     }).then(t=>{pkg[prop]=t}))
   }
-  // Loess and soil-loam alpha channels are read on CPU by bed.mjs; keep them PNG.
+  // bed.mjs reads the lossless alpha channel of both maps.
   loadPng('loam','loam')
   loadPng('mass','Loess',true)
   loadGpu('gravel','/gow-pipeline-dusk/soil-gravel.png','Kurukshetra gravel')
@@ -138,8 +141,8 @@ function groundPackage() {
   return pkg
 }
 
-function groundGeometry(soil) {
-  const bed=clayBed(soil)
+async function groundGeometry(soil) {
+  const bed=await clayBed(soil)
   soil.pore=bed.pore
   const width = xs.length
   const length = width * zs.length
@@ -149,7 +152,9 @@ function groundGeometry(soil) {
   const uv = new Float32Array(length * 2)
   const indices = new Uint32Array(6 * (width - 1) * (zs.length - 1))
   let index = 0, offset = 0
+  const budget=sliceBudget()
   for (const z of zs) {
+    if(budget())await yieldTask()
     for (const x of xs) {
       const climate=deposition(x,z)
       deposits.set(climate,3*index)
@@ -179,7 +184,9 @@ function groundGeometry(soil) {
   geometry.setAttribute('aDatum',new THREE.BufferAttribute(raw,1))
   soil.height=surfaceHeight(geometry.attributes.position,width)
   geometry.setIndex(new THREE.BufferAttribute(indices.subarray(0,offset), 1))
-  geometry.computeVertexNormals()
+  await yieldTask()
+  indexedNormals(geometry)
+  await yieldTask()
   return geometry
 }
 
@@ -427,10 +434,12 @@ const soilLayers = /* glsl */ `
   float fill=.57*(.48-macro)-.36*vSilt.y-.19*vSilt.x+.14*rut.r-.24*rut.g+.056*pan;
   float moisture=smoothstep(-.27,.22,fill);
   float basin=fill+.64*(.38-clayColour.a)+.21*(.45-sheet.a)-.065*grain.b;
+  basin+=${rainLevel}*(.84+.16*sin(vEarthPosition.x*1.17+vEarthPosition.z));
   float basinEdge=max(.025,min(.12,fwidth(basin)*.74));
   float water=smoothstep(.293-basinEdge,.303+basinEdge,basin);
   water*=1.-smoothstep(10.,22.,vViewPosition.z);
   water*=1.-.73*roots;
+  moisture=max(moisture,.9*water);
   float fleck=trace*(1.-water);
   float horizon=0.;
   if(fleck>.002&&uCrust.y>.001)horizon=siltHorizon(loessUV,clayColour.a,reliefLod);
@@ -458,6 +467,24 @@ const soilLayers = /* glsl */ `
   float gradeSlope=length(gradeNormal.xz)/max(1.e-8,abs(gradeNormal.y));
   float radial=length(xz);
   ${cartRuts}
+  // Two wheel furrows bracket the fighting ground. The banks stay in
+  // world space as the ranks close in. Use the existing strata for
+  // erosion so a puddle or a boot mark can still break the silhouette.
+  if(radial>8.7&&radial<14.9){
+    float spacing=radial-10.99+.23*vSilt.z+.094*(macro-.5)+.065*(grain.a-.5);
+    float furrow=abs(spacing)-.794;
+    float pixel=min(.3,.49*max(length(soilDx),length(soilDy)));
+    float broken=clamp(.66+.68*pinch+.31*sheet.a-.44*cut,.17,1.)*(1.-water);
+    float printMask=(1.-smoothstep(.047,.218+pixel,abs(furrow)))*broken;
+    float ridge=(1.-smoothstep(.062,.214+pixel,abs(abs(furrow)-.252)))*broken;
+    float scuff=(1.-smoothstep(.71,1.8,abs(spacing)+.44*vSilt.x))*broken;
+    float verge=smoothstep(.8,1.82,spacing+.27*vSilt.y)*(1.-smoothstep(2.,3.5,spacing))*broken;
+    acrossTrack+=(xz/radial)*sign(spacing*furrow)*(.41*printMask-.20*ridge)*(1.-smoothstep(.02,.19,pixel));
+    diffuseColor.rgb*=max(.32,1.+.32*ridge+.11*scuff-.65*printMask-.43*verge);
+    earthAO*=1.-.21*printMask;
+    earthRoughness=mix(earthRoughness,.285,.78*printMask+.18*scuff);
+    compaction=max(compaction,.77*printMask+.22*scuff);
+  }
 `
 
 const soilNormals = /* glsl */ `
@@ -482,7 +509,7 @@ const soilNormals = /* glsl */ `
   normal=normalize(normal+mat3(viewMatrix)*vec3(-gradient.x,0.,-gradient.y));
 `
 
-function makeGround(giBridge, trails, specOcclusion, soil, steps) {
+async function makeGround(giBridge, trails, specOcclusion, soil, steps) {
   const contacts = groundContacts(steps,soil)
   soil.berm={value:new THREE.Vector4()}
   soil.cart={value:new THREE.Vector4(...defaultRuts)}
@@ -542,7 +569,7 @@ function makeGround(giBridge, trails, specOcclusion, soil, steps) {
         reflectedLight.directSpecular*=mix(.85,.44,water);
       `)
   }
-  const ground = new THREE.Mesh(groundGeometry(soil), material)
+  const ground = new THREE.Mesh(await groundGeometry(soil), material)
   ground.name = 'Kurukshetra earth'
   ground.onBeforeRender = contacts.update
   fields(ground,xs.length,edge,soil)
@@ -608,7 +635,8 @@ function followGround(material, trails) {
   }
 }
 
-function dress(group, giBridge, windTime, trails, soil) {
+async function dress(group, giBridge, windTime, trails, soil) {
+  const budget=sliceBudget()
   let random = battlefieldRandom()
   const range = (min, max) => min + (max - min) * random()
   const tau = Math.PI * 2
@@ -642,7 +670,7 @@ function dress(group, giBridge, windTime, trails, soil) {
   const grain=new THREE.MeshStandardMaterial({...dry,name:'Cut stalks and petals',roughness:.78})
   giBridge.injectGI(grain,{sss:.039,rimSpec:.016,bounceBoost:.72,sssColor:[1,.578,.161]})
   followGround(grain,trails)
-  const litter=new THREE.Mesh(chaff(soil,deposition,(x,z)=>{
+  const litter=new THREE.Mesh(await chaff(soil,deposition,(x,z)=>{
     const i=cellIndex(xs,x),j=cellIndex(zs,z)
     return [xs[i],zs[j],xs[i+1],zs[j+1]]
   },battlefieldRandom(0xab32d62)),grain)
@@ -652,6 +680,7 @@ function dress(group, giBridge, windTime, trails, soil) {
   const herb=[]
   const breed=battlefieldRandom(137805)
   for(let j=0;j<6;j++){
+   if(budget())await yieldTask()
    const cut=j>=4
    const cluster=instances(cut?'Trampled stubble':'Parched grass',meadow(breed,cut,j%4),dry,cut?258:119,!cut)
    cluster.userData.short=cut
@@ -672,6 +701,7 @@ function dress(group, giBridge, windTime, trails, soil) {
     const cells = new THREE.InstancedBufferAttribute(new Float32Array(mesh.count * 4), 4)
     mesh.geometry.setAttribute('aGroundCell', cells)
     for (let i = 0; i < mesh.count; ++i) {
+      if((i&255)===0&&budget())await yieldTask()
       const nearLane=random()<(small?.94:rock?.61:grassClump?.49:.31)
       const side = random() < 0.5 ? -1 : 1
       let x, z
@@ -749,17 +779,21 @@ export function createBattlefieldTerrain(renderer, scene, giBridge) {
   scene.userData.waves=steps.uniforms
   const specOcclusion = { value: 1 }
   let floorMesh
-  const ready=Promise.all([soil.ready,waterCache(),alluvium(),siltCache()]).then(([,clips,field,silt])=>{
+  const ready=Promise.all([soil.ready,waterCache(),alluvium(),siltCache()]).then(async([,clips,field,silt])=>{
     spray.silt=silt
     soil.field=field
     spray.clips=clips
-    const bed=floorMesh=makeGround(giBridge,trails,specOcclusion,soil,steps)
+    await yieldTask()
+    const bed=floorMesh=await makeGround(giBridge,trails,specOcclusion,soil,steps)
     trails.fit(bed.geometry.attributes.position)
     scene.userData.footing=(x,z)=>trails.foot(x,z,soil.height)
     scene.userData.footing.revision=trails.revision
+    scene.userData.footing.ceiling=trails.ceiling
     group.add(bed)
-    lowland(group,bed.geometry,xs.length,field,giBridge,soil.relief,sampleTerrainHeight,soil.boughs)
-    dress(group,giBridge,windTime,trails,soil)
+    await yieldTask()
+    await lowland(group,bed.geometry,xs.length,field,giBridge,soil.relief,sampleTerrainHeight,soil.boughs)
+    await yieldTask()
+    await dress(group,giBridge,windTime,trails,soil)
   })
   scene.add(group)
 
@@ -810,7 +844,7 @@ export function createBattlefieldTerrain(renderer, scene, giBridge) {
       for(const actor of scene.userData.combatants??[])if(actor?.visible)actor.updateWorldMatrix(true,true)
       floorMesh?.onBeforeRender(renderer,scene)
     },
-    get footfalls(){return steps.count}, sealTrails:trails.seal,
+    get footfalls(){return steps.count}, sealTrails:trails.seal,prepareTrails:trails.prime,
     stampWheelPair: trails.stampWheelPair,
     stampFootstep: trails.stampFootstep,
     update, dispose,

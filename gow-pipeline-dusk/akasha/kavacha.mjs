@@ -1,6 +1,8 @@
 // The prince's breastplate. The plates are formed over one torso section,
 // then rolled, inlaid and riveted before the suit is fitted to the spine.
 // Dimensions are in millimetres in the armour bind pose, forward is -Z.
+import {buildSteps,finishSteps} from './loading.mjs'
+import {indexedNormals} from './cloth-grid.mjs'
 import * as T from 'three'
 import {shoes} from './shoes.mjs'
 import {cuffs} from './cuffs.mjs'
@@ -271,17 +273,22 @@ function overcloth(o){
   skin.setXYZW(i,1.-balance-load-arm,balance,load,arm)
   p.setXYZ(i,x*.001,y*.001,z*.001)
  }
- g.computeVertexNormals()
+ indexedNormals(g)
 }
 
-export function kavacha(model){
+export const kavacha=model=>finishSteps(suit(model))
+export const dressPrince=model=>buildSteps(suit(model))
+function* suit(model){
  const source=model.getObjectByName('Indigo_quilt')
  if(!source?.skeleton||!model.getObjectByName('JOBack3'))return
  tunira(model)
+ yield
  const g=new Forge(source)
  g.bind('JOBack3')
- model.traverse(o=>{
-   if(!o.isSkinnedMesh)return
+ const skins=[]
+ model.traverse(o=>{if(o.isSkinnedMesh)skins.push(o)})
+ for(const o of skins){
+   yield
    // The mesh under the mail includes a second pair of bare deltoids
    // which otherwise break the shoulder line as soon as he lifts a sword.
    if(o.name==='heroa00_0_part230_1')o.visible=false
@@ -303,24 +310,45 @@ export function kavacha(model){
     unpick(o,(lo,hi)=>hi.x<237&&lo.x>-237&&lo.y>(o.name.includes('gold')?1155:1120)&&hi.y<1417)
    }
    if(/^Kavacha_•_(kesari_silk|zari)$/.test(o.name))overcloth(o)
- })
- plate(g);wheel(g);chased(g)
+ }
+ yield
+ plate(g);yield
+ wheel(g);yield
+ chased(g);yield
  const material=new T.MeshStandardMaterial({name:'MAT_Metal_Lotus cuirass',roughness:.427,metalness:.86,
   side:T.DoubleSide,vertexColors:true})
+ const wear=material.userData.battleWear={value:0}
  material.onBeforeCompile=s=>{
-  const v='varying vec2 gradeMetal;\n'
+  s.uniforms.battleWear=wear
+  const v='varying vec2 gradeMetal; varying vec3 platePoint; uniform float battleWear;\n'
   s.vertexShader=v+'attribute vec4 finishPaint;\n'+s.vertexShader.replace('#include <begin_vertex>',
-    '#include <begin_vertex>\n gradeMetal=finishPaint.xy;')
+    '#include <begin_vertex>\n gradeMetal=finishPaint.xy; platePoint=position;')
   s.fragmentShader=v+s.fragmentShader.replace('#include <lights_physical_fragment>',`
     metalnessFactor=gradeMetal.x;
     roughnessFactor+=.085*(1.-gradeMetal.x)-.07*gradeMetal.y;
+    if(battleWear>0.){
+      // Directional scrapes stay in the plate's rest frame through skinning.
+      vec3 u=platePoint*1000.;
+      float grain=sin(dot(u,vec3(.47,.81,-.31)))*sin(dot(u,vec3(.25,.24,.92)));
+      float soot=smoothstep(-.58,.86,sin(u.y*.061+.33*sin(u.x*.29))+sin(.042*u.x-.072*u.z)+grain*.61);
+      float score=abs(fract((u.y-.56*u.x+.35*u.z+.6*grain)/57.)-.5);
+      float scuff=(1.-smoothstep(.008,.054,score))*soot;
+      float wear=battleWear*(.25+.75*soot);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.38,.25,.21),wear);
+      diffuseColor.rgb+=battleWear*scuff*vec3(.49,.396,.297);
+      roughnessFactor+=.228*wear-.18*scuff*battleWear;
+      metalnessFactor*=1.-.35*wear;
+    }
     #include <lights_physical_fragment>
   `)
  }
  const name='Hastinapura • chasing and plates'
  g.attach(source.parent,{skeleton:source.skeleton,bindMatrix:source.bindMatrix,material},name).set(false,false)
  const mesh=source.parent.getObjectByName(name)
+ yield
  fit(mesh.geometry,source)
+ yield
  cuffs(source,material)
+ yield
  shoes(model)
 }

@@ -2,6 +2,7 @@ import {clamp, decay, mix, smooth, tau, wrap} from './math.mjs'
 import {closePass,makePass,exchange,passSpacing} from './royal.mjs'
 
 const {sin,cos,max,min,abs,sqrt}=Math
+export const approachTime=2.38
 // Distance is integrated in metres. The road runs in the empty file between
 // successive turns of the Dusk host. Keep the high-frequency ripple of the
 // rank OUT of the camera rail. It is for the soldiers, not for the axle.
@@ -59,7 +60,8 @@ function aim({s,axes},dt) {
     const rank=a=>abs(a.offset-s.lane)+.098*a.ahead-(s.rider===a?.62:0)
     return !best || rank(p)<rank(best)?p:best
   },null)
-  if(!s.rider?.hp||s.targetUntil<=s.time&&!s.action)s.rider=nearest
+  if(!s.rider?.hp||!s.rider.active)s.locked=false
+  if(!s.locked&&(!s.rider?.hp||s.targetUntil<=s.time&&!s.action))s.rider=nearest
   const target=!s.action?.released&&s.action?.target?.hp?s.action.target:s.rider
   // The bow follows the chord of the road. At the inner turn the
   // tangent alone can point a full chariot width past the target.
@@ -107,7 +109,7 @@ function spacing(s,w){
     const ideal=max(6.41,near+1.046*lead+.872*cos(age*1.32)-w*1.56)
     const off=r.side*(2.632+.337*cos(age*.91)+.283*sin(age*1.32)+.113*draw)
     const drop=r.fallen?s.time-r.fallen:0
-    r.ahead=mix(r.i||s.net?20.74:16.53,ideal,smooth(age,0,2.38))-min(22,drop*drop*7.15)
+    r.ahead=mix(r.i||s.net?20.74:16.53,ideal,smooth(age,0,approachTime))-min(22,drop*drop*7.15)
     r.offset=off+r.side*(1.53*smooth(drop,0,1.58)+.14*(1-smooth(s.time-r.hitAt,.06,.56)))
     if(r.mount==='howdah'){
       r.ahead=12.473+3.38*sin(age*.673+1.92*r.i)+4.278*(1-smooth(age,0,3.65))
@@ -134,29 +136,26 @@ export function arrowTime(r,charged){
 }
 
 // The input commits a target. A hit only resolves after the arrow actually
-// reaches that chariot. A heavy can be held through the next line of fire.
-function loose(ctx,a) {
-  const {s,emit}=ctx
-  const charged=a.id==='pierce', burst=a.id==='burst'
-  if(burst){ctx.meter(-100);s.stats.bursts++}
-  const list=burst?s.riders.filter(r=>r.active&&r.hp):[a.target?.hp?a.target:s.rider]
-  // One release for the whole volley. Preserve the stance at that tick,
-  // even if the next displayed frame lands inside the follow-through.
+// reaches that chariot. Preserve the stance at release, even when
+// the next displayed frame lands inside the follow-through.
+function loose({s,emit},a) {
+  const charged=a.id==='pierce'
+  s.swift=charged||a.counter?0:a.run
+  s.lastDraw=charged?1:a.draw
   const mark=a.target?.hp?a.target:s.rider
   const target=mark&&{i:mark.i,pose:mark.pose,ahead:mark.ahead,offset:mark.offset,vz:mark.vz,vx:mark.vx}
   const release={time:s.time,age:s.age,meters:s.meters,lane:s.lane,lean:s.lean,aim:s.aim,target,
-    ward:s.ward,releaseAt:s.releaseAt,hurtAt:s.hurtAt,action:{id:a.id,hit:a.hit,start:a.start,released:true}}
-  for(const r of list){
-    if(!r?.hp)continue
-    const flight=arrowTime(r,charged)
-    const shot={i:r.i,r,counter:a.counter,result:{},at:s.time+flight,from:s.time,charged,burst,perfect:a.perfect,
-      broadhead:!!a.broadhead,damage:a.broadhead?r.hp:burst?(r.mount?123:173):charged?(a.perfect?109:84):a.counter?72:39,serial:a.serial}
+    ward:s.ward,releaseAt:s.releaseAt,hurtAt:s.hurtAt,lastDraw:s.lastDraw,action:{id:a.id,hit:a.hit,start:a.start,released:true,draw:s.lastDraw}}
+  if(mark?.hp){
+    const r=mark,flight=arrowTime(r,charged)
+    const shot={i:r.i,r,counter:a.counter,result:{},at:s.time+flight,from:s.time,charged,perfect:a.perfect,
+      broadhead:!!a.broadhead,damage:a.broadhead?r.hp:charged?(a.perfect?109:84):a.counter?72:Math.round(39*a.draw*a.draw),serial:a.serial}
     s.shots.push(shot)
-    emit('loose',{i:r.i,flight,charged,burst,serial:a.serial,result:shot.result,release,broadhead:shot.broadhead})
+    emit('loose',{i:r.i,flight,charged,serial:a.serial,result:shot.result,release,broadhead:shot.broadhead})
   }
   s.stats.shots++
   s.shotAt=s.time; a.released=true
-  if(!list[0])emit('loose',{i:-1,flight:.46})
+  if(!mark)emit('loose',{i:-1,flight:.46})
 }
 // The bow and the buckler share a forearm. Drawing the bow opens the
 // guard. A threatened archer can take cover only after his release.
@@ -166,7 +165,6 @@ function raise(r,t){
   r.raisedAt=t
   r.guard=t+(strong?1.763:1.288)
   r.loweredAt=r.guard
-  r.guardHits=0
   r.seekCover=false
 }
 function lower(r,t){
@@ -181,21 +179,21 @@ function arrowHits(ctx) {
     const r=shot.r
     if(!r.hp){shot.result.outcome='wide';return false}
     const armoured=r.guard>t&&t-r.raisedAt>=.137
-    const broke=armoured&&(shot.charged||shot.burst||shot.counter||r.guardHits>=2)
+    const broke=armoured&&(shot.charged||shot.counter)
     const blocked=armoured&&!broke
     shot.result.outcome=blocked?'block':broke?'break':'hit'
-    if(armoured){r.shieldHit=t;r.guardHits++}
-    const dmg=blocked?6:shot.damage+(broke?21:0)
+    if(armoured)r.shieldHit=t
+    const dmg=blocked?0:shot.damage+(broke?21:0)
     const old=r.hp
     r.hp=max(0,r.hp-dmg)
     r.hitAt=t
     if(!blocked){r.wound=t;r.hits++}
-    if(broke||!r.hp||shot.burst){
+    if(broke||!r.hp){
       lower(r,t)
       r.broken=t
       if(broke){r.until=max(r.until,t+.613);note('Guard broken',.627)}
     }
-    if(!blocked&&(shot.charged||shot.burst||shot.counter||!r.hp)){
+    if(!blocked&&(shot.charged||shot.counter||!r.hp)){
       if(r.attack&&!r.attack.fired&&r.attack.at-t>.464&&r.attack.kind!=='volley'&&r.resist<=t){
         r.attack=null;r.until=t+1.05;r.resist=t+4.41
         note('Interrupted',.48)
@@ -206,20 +204,27 @@ function arrowHits(ctx) {
       if(s.id!=='prince')for(const next of s.riders)if(!next.active)next.delay=min(next.delay,s.age+.619)
       if(!r.attack?.fired)r.attack=null
       if(s.riders.every(o=>!o.hp))complete(s.id==='prince'?.0001:1.28)
-    }else if(!blocked&&!broke&&!shot.burst&&r.hits%((r.style==='shield'||r.style==='prince')?2:3)===0){
+    }else if(!blocked&&!broke&&r.hits%((r.style==='shield'||r.style==='prince')?2:3)===0){
       r.seekCover=true
       if(!locked(r,t))raise(r,t)
     }
-    hit(shot.burst?0:blocked?3:shot.perfect?22:11)
+    if(!blocked)hit(shot.perfect?22:shot.damage<24?2:11)
+    else if(!s.message)note('Hold to pierce his shield',.877)
     shock(!r.hp?1.18:shot.charged||broke?.82:.44,!r.hp?.094:shot.charged||broke?.052:.025)
-    emit('pierced',{i:r.i,blocked,broke,charged:shot.charged,burst:shot.burst,broadhead:shot.broadhead,fallen:!r.hp,serial:shot.serial,damage:old-r.hp})
+    emit('pierced',{i:r.i,blocked,broke,charged:shot.charged,broadhead:shot.broadhead,fallen:!r.hp,serial:shot.serial,damage:old-r.hp})
     return false
   })
 }
 function act(ctx,dt) {
-  const {s,pressed,axes,spend,meter,note,emit,consume,pending}=ctx
+  const {s,pressed,axes,spend,note,emit,consume,pending}=ctx
   let a=s.action
-  if(a?.id==='pierce'&&!a.unlatched && pressed.has('heavy') && s.time-a.start>a.hit-.05 && s.time-a.start<1.16){
+  // A tap and a held draw start on the same string. Commit to the
+  // longer pull before the quick arrow leaves the fingers.
+  if(a?.id==='loose'&&!a.counter&&!a.unlatched&&pressed.has('light')&&s.time-a.start>=.1&&s.stamina>=15){
+    spend(15)
+    Object.assign(a,{id:'pierce',hit:.418,link:.665,span:.797,draw:1})
+  }
+  if(a?.id==='pierce'&&!a.unlatched && pressed.has('light') && s.time-a.start>a.hit-.05 && s.time-a.start<1.16){
     a.hit+=dt; a.link+=dt; a.span+=dt
   }
   if(a && s.time-a.start>=a.span && !(a.id==='guard'&&pressed.has('guard')))s.action=a=null
@@ -241,16 +246,19 @@ function act(ctx,dt) {
       s.action={...common,id:'dodge',span:.52,link:.32,direction}
       s.dodgeUntil=s.time+.446
       emit('dodge')
-    } else if(['light','heavy','burst'].includes(key)){
-      const burst=key==='burst',heavy=key==='heavy',counter=s.counter>s.time
+    } else if(key==='light'){
+      const counter=s.counter>s.time
       if(!s.rider?.hp){
         if(s.riders.some(r=>r.hp&&!r.active)&&!s.message)note('Look ahead',.72)
-      }else if((!heavy||spend(15))&&(!burst||s.charge>=100)){
-        if(burst)emit('burst')
-        s.action={...common,id:burst?'burst':heavy?'pierce':'loose',counter,
-          hit:burst?.28:heavy?.418:counter?.115:.159,link:burst?.67:heavy?.665:.399,
-          span:burst?.77:heavy?.797:.477}
-        s.counter=0; emit('draw',{heavy,burst})
+      }else{
+        // A quick shot has to come back to full draw. Consecutive
+        // snap shots get less extension. Hold, split a shot or let
+        // the draw recover to put the full energy back in the bow.
+        const run=counter?0:s.time-s.shotAt>.73?1:min(5,s.swift+1)
+        const draw=[1,1,1,.817,.572,.409][run]
+        if(run>=4&&!s.message)note('Hold for a full draw',.913)
+        s.action={...common,id:'loose',counter,draw,run,hit:counter?.115:.159,link:.399,span:.477}
+        s.counter=0;emit('draw')
       }
     }
   }
@@ -379,7 +387,7 @@ function resolve(ctx,p,r){
       s.stats.parries++;meter(25);note('Arrow split');s.counter=s.time+.9
       if(r){
         lower(r,s.time);r.until+=.79
-        if(r.hp){s.rider=r;s.targetUntil=s.time+.931}
+        if(r.hp&&!s.locked){s.rider=r;s.targetUntil=s.time+.931}
       }
     }else ctx.spend(6)
     p.outcome=perfect?'parry':'blocked'

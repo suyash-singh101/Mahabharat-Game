@@ -84,7 +84,7 @@ export function getPoreNormal() {
   return (_poreNorm ??= createSkinPoreNormal())
 }
 
-function loadLinearTex(url) {
+export function loadLinearTex(url) {
   if (!url) return Promise.resolve(null)
   return loadGpuTexture(url, (t) => {
     t.flipY = false
@@ -95,12 +95,13 @@ function loadLinearTex(url) {
 
 export async function loadUltraHumanoid(scene, gi, cfg) {
   const { glbUrl, bodyOrmUrl, bodyBumpUrl, headOrmUrl, headBumpUrl, name = 'Warrior' } = cfg
+  const { loader = gltfLoader, linear = loadLinearTex } = cfg
   const [gltf, bodyOrm, bodyBump, headOrm, headBump] = await Promise.all([
-    gltfLoader.loadAsync(glbUrl),
-    loadLinearTex(bodyOrmUrl),
-    loadLinearTex(bodyBumpUrl),
-    loadLinearTex(headOrmUrl),
-    loadLinearTex(headBumpUrl),
+    loader.loadAsync(glbUrl),
+    linear(bodyOrmUrl),
+    linear(bodyBumpUrl),
+    linear(headOrmUrl),
+    linear(headBumpUrl),
   ])
 
   const root = new T.Group()
@@ -508,8 +509,8 @@ export async function loadUltraWarhorse(glbUrl, ormUrl, bumpUrl, gi, seed = 1, i
   }
 }
 
-export async function loadUltraChariot(glbUrl, gi, isEnemy = false) {
-  const gltf = await gltfLoader.loadAsync(glbUrl)
+export async function loadUltraChariot(glbUrl, gi, isEnemy = false, loader = gltfLoader) {
+  const gltf = await loader.loadAsync(glbUrl)
   const root = gltf.scene
   const wheels = []
 

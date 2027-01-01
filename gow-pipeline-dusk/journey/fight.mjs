@@ -1,25 +1,28 @@
+import {footSpeed} from '../combat-controls.mjs'
+import {plantSpears,grabSpear,throwStep,flySpears} from './spears.mjs'
 import {giveGround,rebound} from './rebound.mjs'
 import {advanceSword} from './swordsman.mjs'
-import {rhythm,radiate,expand,edgeHit,groundBeat} from './sun.mjs'
+import {rhythm,radiate,expand,edgeHit,groundBeat,groupSweep} from './sun.mjs'
 import {closeIn,bindStep,checkBind} from './close-in.mjs'
 import {anticipate,turnBlow,stepAside,resistance,rocked,canExecute,breakLine} from './infantry.mjs'
 import {deploy,refill,approachLine,outerLimit} from './muster.mjs'
 import {clearFires,keepOnField} from './arena.mjs'
-import {sweepField,warningDue,outOfReach,coordinate,escapeSide} from './hazards.mjs'
-import {challenge,challengeMove,prepare,circle,returnStroke,parryClub,hitClub,phaseChange} from './duelist.mjs'
+import {sweepField,stations,warningDue,outOfReach,coordinate,escapeSide} from './hazards.mjs'
+import {challenge,challengeMove,prepare,circle,returnStroke,parryClub,hitClub,phaseChange,endure,finalApproach} from './duelist.mjs'
 import {warCart,standoff,clearAxle,dismount} from './cart.mjs'
-import {chooseStroke,strokes} from '../boss-moves.mjs'
+import {chooseStroke,strokes,attackEffort,commitEffort} from '../boss-moves.mjs'
+import {gadaForm,gadaMove,gadaAge,gadaTravel,gadaPower,gadaStrokes} from '../native-rig/gada-forms.mjs'
 import {movementYaw} from '../movement.mjs'
 import {backFoot,commit,evadePose,forwardWeight,retreatStep,stride} from '../boss-strides.mjs'
 import {approach,bearing,clamp,decay,distance,mix,shift,smooth,wrap} from './math.mjs'
 
 const {abs,atan2,cos,exp,hypot,max,min,PI,sin,sqrt}=Math
-const power={cut:32,return:39,thrust:57,low:65,rise:62,ram:72,pursue:51,crush:103,
+const power={spear:142,cut:32,return:39,thrust:57,low:65,rise:62,ram:72,pursue:51,crush:103,
   cleave:73,riposte:68,punish:102,flank:78,dash:47,burst:134,finish:999}
 const arsenal={
   sword:{reach:0,tempo:1.06,damage:1,break:1,guard:1,push:1,arc:1},
   wheel:{reach:.14,tempo:.88,damage:1.26,break:1.64,guard:.48,push:1.67,arc:1.47},
-  mace:{reach:.11,tempo:.92,damage:1.5,break:1.41,guard:1.59,push:1.24,arc:1.17},
+  mace:{reach:.11,tempo:.76,heavyTempo:.79,damage:1.5,break:1.41,guard:1.59,push:1.24,arc:1.17},
 }
 // Each entry is [wind-up, damage, unblockable, reach, recovery]. Read the
 // foe's shoulders rather than memorising one interval for every soldier.
@@ -54,6 +57,7 @@ export function beginFight({s,emit}) {
   s.mounted=false; s.bow=0; s.riders=[]; s.sinceSpend=0; s.nextCombatStep=time+.19
   s.cart=scene.cart?warCart():null
   deploy(s)
+  s.spears=plantSpears(s)
   s.radius=max(scene.radius,hypot(h.x,h.z))
   if(final||s.id==='vanguard'||s.id==='wheel'||s.id==='gada'){
     h.vx=h.vz=h.travel=0;h.walk=null
@@ -63,7 +67,8 @@ export function beginFight({s,emit}) {
   if(s.advantage&&s.id==='vanguard'){s.charge=100;emit('landAdvantage')}
   s.pressure=0
   s.nextDanger=time+(scene.hazard==='elephant'?2.16:scene.hazard==='cross'?1.64:scene.cart?.584:3.37)
-  s.canFinish=false; s.stored=s.id==='drona'?s.stored??0:0; s.stack=0; s.counterType=null
+  if(scene.wardOnly)s.nextDanger=time+.32
+  s.canFinish=false; s.stored=0; s.stack=0; s.counterType=null
   s.lastPerfect=-2; s.defensive=0; s.phase=1; s.rally=0; s.momentum=0
   s.combatStart=time
   if(final){challenge(s,s.foe);s.nextAttack=time+.717}
@@ -72,7 +77,8 @@ function lock(ctx) {
   const {s,axes}=ctx
   const list=opponents(s)
   if(!list.length)return
-  if(s.foe?.hp && (s.time<s.targetUntil || s.action?.stroke&&!s.action.landed))return
+  if(!s.foe?.hp)s.locked=false
+  if(s.foe?.hp && (s.locked || s.time<s.targetUntil || s.action?.stroke&&!s.action.landed))return
   const move=axes()
   const aim=hypot(...move)>.38
   const yaw=aim?steer(ctx,move):s.hero.yaw
@@ -90,7 +96,11 @@ function defend(ctx,command) {
   s.previous=null;s.counter=0
   if(!dodge){
     if(s.action?.id!=='guard'||s.time-s.guardTime>=.348)s.guardTime=s.time
-    s.action={id:'guard',start:s.time,span:.366,link:.13,serial:++s.serial,cover:s.danger?.kind}
+    const danger=s.danger,until=danger?.at-s.time
+    const blade=s.weapon==='sword'&&until>.114&&until<=ctx.rules().window&&
+      !danger.red&&(danger.kind==='fast'||danger.kind==='hook')&&s.men.some(p=>p.attack===danger&&p.weapon==='sword')
+    const lift=s.weapon==='sword'&&until>0&&until<=ctx.rules().window&&!danger.red&&!blade
+    s.action={id:'guard',lift:lift?until:null,start:s.time,span:.366,link:.13,serial:++s.serial,cover:danger?.kind,blade}
     emit('guard');return
   }
   const dir=axes(),h=s.hero
@@ -110,7 +120,9 @@ function defend(ctx,command) {
 export function strokeFor(weapon,id){
   const move=strokes[id]
   if(id==='burst')return {...move,...rhythm[weapon]}
-  const speed=arsenal[weapon].tempo
+  if(weapon==='mace'&&gadaStrokes[id])return {...move,...gadaStrokes[id],speed:1}
+  const {tempo,heavyTempo}=arsenal[weapon]
+  const speed=move.heavy&&heavyTempo||tempo
   return {...move,hit:move.hit/speed,link:move.link/speed,end:move.end/speed,speed}
 }
 function choose(ctx) {
@@ -120,6 +132,7 @@ function choose(ctx) {
   let q=pending
   if(!q&&a?.id!=='guard'&&pressed.has('guard')&&s.stamina>6)q={key:'guard',defence:true}
   if(!q)return
+  if(s.scene.wardOnly&&!q.defence){consume();return}
   if(a){
     if(a.id==='hurt'||a.id==='finish'||a.id==='burst'&&age<a.hit+groundBeat+.049)return
     const release=q.defence&&a.stroke?a.hit+(a.stroke.heavy?.057:.012):a.link
@@ -130,25 +143,29 @@ function choose(ctx) {
   consume()
   if(q.defence){defend(ctx,q.key);return}
   if(!s.foe?.hp)return
+  if(q.key==='spear'){grabSpear(ctx);return}
   const fin=q.key==='finish'
+  if(fin&&s.scene.final)return
   if(fin&&!s.canFinish){note('Stagger a wounded foe to finish'); return}
   if(q.key==='burst'&&s.charge<100)return
   const counter=s.counter>s.time?s.counterType:a?.id==='dodge'?'dodge':null
   const prior=s.previous&&q.at<=s.previous.until?s.previous.id:''
   let id=chooseStroke(q.key,prior,q.at-s.recent,counter)
-  if(id==='ram'&&s.weapon==='mace')id='crush'
-  if(s.scene.final&&s.canFinish&&(q.key==='heavy'||fin))id='finish'
+  if(s.weapon==='mace')id=gadaMove(q.key)
   const move=strokes[id]
-  if(move.cost&&!spend(move.cost))return
+  const effort=attackEffort(s,id,counter)
+  if(effort.cost&&s.weapon==='mace'&&gadaStrokes[id])effort.cost+=gadaStrokes[id].cost-(move.cost||8)
+  if(effort.cost&&!spend(effort.cost,'Parry to recover'))return
   const burst=id==='burst'
   if(burst){meter(-100);s.stats.bursts++;emit('burst')}
   const stroke=strokeFor(s.weapon,id)
   if(id==='finish'){s.immune=s.time+1.46;s.canFinish=false}
   const p=s.foe,d=gap(s,p)
   const reverse=id==='cut'&&s.weapon==='sword'?backFoot(s.hero,radial(s,p)):0
-  const motion=commit(id,stroke,d,true,counter,reverse)
+  const motion=commit(id,stroke,d,true,counter,reverse,s.weapon==='sword'?a??null:undefined,age,
+    s.weapon==='mace'?gadaForm(id,d,a?.form):null)
   motion.reach=s.weapon==='wheel'?(id==='ram'?1.89:2.086):
-    s.weapon==='mace'?(id==='finish'?1.36:1.54):clamp(motion.reach-.159,1.06,1.82)
+    s.weapon==='mace'?(id==='finish'?1.36:motion.form?.reach??1.54):motion.form?motion.reach:clamp(motion.reach-.159,1.06,1.82)
   if(p.cart)motion.reach=1.379+standoff(p,s.hero)
   const chase=counter||id==='finish'?4.82:id==='cut'?3.22:3.64
   const advance=clamp(d-motion.reach,0,chase)
@@ -157,19 +174,26 @@ function choose(ctx) {
     motion.run=.36
     for(const field of ['hit','link','end'])motion.stroke[field]-=save
   }
-  const catchers=s.stored
-  const release=s.weapon==='wheel'&&(move.heavy||burst)
-  s.action={id,...motion,advance,travel:0,hit:motion.stroke.hit,link:motion.stroke.link,
-    span:motion.stroke.end,start:s.time,serial:++s.serial,target:p,landed:false,connected:false,
-    touched:new Set(),yaw:radial(s,p),charge:release?catchers:0,slip:!!counter,heavy:!!move.heavy}
-  if(id==='finish'&&!s.scene.final)closeIn(s,s.action,p)
-  if(s.scene.final&&id==='finish'){
-    cancel(p);pose(s,p,'Attack')
-    p.push=0;p.wind=s.action.hit+.118
-    p.recover=s.time+p.wind+.58
-    p.red=false;p.technique='drive'
-    s.nextAttack=p.recover+.275
+  let leverage=commitEffort(s,effort,motion.stroke.link)
+  const rushed=leverage<1
+  if(rushed&&move.heavy&&s.weapon==='mace'){
+    // An overextended gada must be lifted back to guard. The first part
+    // of recovery cannot refill stamina while he is still swinging it.
+    // Only stretch the stroke after the approach. Keep the contact and
+    // animation clocks aligned, and scale energy with impact speed squared.
+    const m=motion.stroke,slow=1+.37*(1-leverage)
+    s.exertion.reset+=(m.link-motion.run)*(slow-1)
+    for(const field of ['hit','link','end'])m[field]=motion.run+(m[field]-motion.run)*slow
+    m.speed/=slow
+    s.spender=s.time+m.hit
+    leverage/=slow*slow
   }
+  if(rushed&&!s.message)note('Off balance  ·  Parry or evade',.741)
+  s.action={id,...motion,rushed,leverage,advance,travel:0,hit:motion.stroke.hit,link:motion.stroke.link,
+    span:motion.stroke.end,start:s.time,serial:++s.serial,target:p,landed:false,connected:false,
+    touched:new Set(),yaw:radial(s,p),slip:!!counter,heavy:!!move.heavy}
+  if(burst)s.action.groupSweep=groupSweep(s,p)
+  if(id==='finish')closeIn(s,s.action,p)
   s.counter=0;s.previous=null
   emit('swing',{heavy:!!move.heavy,action:id,weapon:s.weapon,delay:s.action.run,serial:s.action.serial})
 }
@@ -187,15 +211,18 @@ function moveHero(ctx,dt){
   // The first sound is the fighter moving. Start displaced air at the
   // end of the actual stroke, including late plants and paired finishes.
   // An interrupted wind-up cannot leave a queued whoosh behind it.
-  if(a?.stroke&&!a.landed&&!a.swung&&a.hit-age<=lead(s.weapon,a.id==='burst')/a.stroke.speed+.068){
-    a.swung=true
+  // The whirlwind moves air again on each turn while anyone is standing.
+  const turns=a?.form?.passes?.length?[...a.form.passes.map(t=>gadaAge(a,t)),a.hit]:[a?.hit]
+  const next=turns[a?.swung??0]
+  if(a?.stroke&&!a.closed&&(!a.landed||turns.length>1)&&next!=null&&next-age<=lead(s.weapon,a.id==='burst')/a.stroke.speed+.068){
+    a.swung=(a.swung??0)+1
     emit('pass',{weapon:s.weapon,action:a.id,heavy:!!a.heavy,serial:a.serial})
   }
   h.walk=null
   const fromX=h.x,fromZ=h.z
   const [x,y]=axes()
   const power=min(1,hypot(x,y))
-  const limit=!a?4.17:a.id==='guard'?1.61:0
+  const limit=(!a?footSpeed(pressed,4.17):a.id==='guard'?1.61:0)*(1-.27*(s.stand?.wear??0))
   const yaw=steer(ctx,[x,y])
   const alpha=decay(dt,power?21:28)
   h.vx=mix(h.vx,sin(yaw)*limit*power,alpha)
@@ -204,6 +231,8 @@ function moveHero(ctx,dt){
     const {progress}=evadePose(a,age)
     shift(h,a.yaw,(progress-a.progress)*a.length)
     a.progress=progress
+  }else if(a?.id==='spear'){
+    throwStep(ctx,a,age,dt)
   }else if(a?.pair){
     bindStep(s,a,dt)
   }else if(a?.stroke){
@@ -212,8 +241,8 @@ function moveHero(ctx,dt){
       // A heavy blow has an earlier commitment. A defender who steps
       // wide after the plant can draw it past him. Quick replies track
       // through the opening instead.
-      const planted=a.heavy&&!a.slip&&a.id!=='finish'&&a.id!=='burst'
-      const turn=planted?(remaining>.266?11:remaining>.159?1.86:.383):(remaining>.165?11.8:remaining>.083?4.51:1.54)
+      const planted=(a.heavy||a.rushed)&&!a.slip&&a.id!=='finish'&&a.id!=='burst'
+      const turn=a.rushed&&remaining<.211?.51:planted?(remaining>.266?11:remaining>.159?1.86:.383):(remaining>.165?11.8:remaining>.083?4.51:1.54)
       a.yaw=approach(a.yaw,radial(s,p),dt*turn)
     }
     h.yaw=approach(h.yaw,a.yaw,dt*(remaining>.088?16:4.2))
@@ -221,12 +250,20 @@ function moveHero(ctx,dt){
     if(!a.landed){
       const native=stride(a,max(0,age-dt),age)
       const weight=smooth(age,.01,a.hit*.91)
-      const step=min(max(0,gap(s,p)-a.reach),max(0,a.advance+.29-a.travel),
+      let step
+      if(a.form?.gada){
+        // The step is slow enough for a guard to edge back. Follow him in,
+        // up to a stride past the ground first chosen.
+        const goal=max(a.travel,min(a.advance+.74,a.travel+gap(s,p)-a.reach))
+        if(age-dt<=a.run)a.base=min(a.travel,5.5*a.run)
+        if(age<gadaAge(a,a.form.land))a.goal=goal
+        step=clamp(gadaTravel(a,age,goal)-a.travel,0,min(max(0,gap(s,p)-a.reach),dt*8.92))
+      }else step=min(max(0,gap(s,p)-a.reach),max(0,a.advance+.29-a.travel),
         max(native.z,weight*a.advance-a.travel,0),dt*8.92)*forwardWeight(a.retreat)
       shift(h,h.yaw,step);a.travel+=step
     }else if(a.stopped!=null){
       giveGround(h,a,s.time,dt)
-    }else if(age-a.hit<.12 && a.id!=='finish'){
+    }else if(age-a.hit<.12 && a.id!=='finish'&&!a.form?.gada){
       shift(h,h.yaw,min(a.heavy?.58:.26,max(0,gap(s,p)-a.reach))*dt)
     }
   }else if(a?.id==='hurt'){
@@ -240,9 +277,13 @@ function moveHero(ctx,dt){
       a.incoming=incoming.weapon
     }
     const mark=incoming||s.foe
-    const target=mark?.hp?radial(s,mark):power?yaw:h.yaw
+    const target=s.scene.wardOnly?s.cameraYaw:mark?.hp?radial(s,mark):power?yaw:h.yaw
     const turning=mark?.entering&&gap(s,mark)>5.38
     h.yaw=approach(h.yaw,target,dt*(incoming?15.47:turning?4.467:9.42))
+  }
+  if(a?.id==='guard'&&a.received!=null&&!a.deflected){
+    const t=s.time-a.received
+    shift(h,a.contactYaw,-.11*(smooth(t,0,.143)-smooth(t-dt,0,.143)))
   }
   keepOnField(h,s.radius)
   if(!a||a.id==='guard'){
@@ -285,7 +326,8 @@ function settleThreat(ctx,event,p,touch){
   const rest=!p?1.42:event.red?2.36:s.scene.final?1.69:2.08
   s.regroupUntil=s.time+rest/pace
   // Leave a turn for the melee fighters between successive volleys.
-  if(!p)s.nextDanger=max(s.nextDanger,s.regroupUntil+.81/pace)
+  if(s.scene.wardOnly)s.regroupUntil=s.time+.37
+  else if(!p)s.nextDanger=max(s.nextDanger,s.regroupUntil+.81/pace)
 }
 
 function tactics(ctx,dt){
@@ -293,6 +335,10 @@ function tactics(ctx,dt){
   const h=s.hero,now=s.time
   const list=alive(s)
   const focus=s.foe
+  // They will not chase a retreat. Crowding a fresh defender while
+  // off balance gives up the rest of the regrouping interval.
+  if(s.action?.rushed&&focus&&gap(s,focus)<2.79&&s.counter<=now)
+    s.regroupUntil=min(s.regroupUntil,now)
   const regroup=now<s.regroupUntil
   if(s.scene.final&&!s.clearAt)prepare(s,focus)
   else if(!s.clearAt)for(const p of list)anticipate(s,p)
@@ -390,19 +436,25 @@ function tactics(ctx,dt){
 }
 function impact(ctx,p,a,touch,primary){
   const {s,emit,note,hit,shock,meter}=ctx
-  const w=arsenal[s.weapon],burst=a.id==='burst',finish=a.id==='finish'
+  const weapon=a.id==='spear'?'spear':s.weapon
+  const w=weapon==='spear'?arsenal.sword:arsenal[weapon],burst=a.id==='burst',finish=a.id==='finish'
   const force=touch.force??1
-  const weight=touch.wave?.761*force:primary?1:burst?.942:.73
-  let dmg=power[a.id]*w.damage*weight+a.charge*29
+  // Splash falls off from the blow. The early turns of the whirlwind each
+  // land part of its force, and the last sweep carries the rest.
+  const weight=touch.area??(touch.wave?.761*force:touch.turning?a.form.splash.weight:primary||a.form?.gada?1:burst?.942:.73)
+  let dmg=(weapon==='mace'&&gadaPower[a.id]||power[a.id])*w.damage*weight*(a.leverage??1)
   const danger=p.attack
   const armored=danger?.red&&danger.at-s.time<danger.wind-.164
   const block=p.guard>0&&touch.guard!==false&&p.clip!=='Hit'&&!a.stroke.slip&&!a.slip&&!burst&&!finish
   let deflect=block&&(!a.heavy||p.raised)&&!armored
   let broke=false
   if(p.guard>0&&(block||burst||finish)){
-    const pressure=(burst?211:a.stroke.pressure)*w.break+(a.charge||0)*28
+    const pressure=(burst?211:a.stroke.pressure)*w.break*(a.leverage??1)
     p.guard=max(0,p.guard-pressure)
     if(p.guard===0){
+      // Smashing a shield spends most of the blow on the shield.
+      // Its owner is open for the follow-up. A flank hit avoids it.
+      if(!burst&&!finish&&weapon!=='spear')dmg*=p.raised?.18:.349
       p.broken=broke=true;deflect=false;s.stats.stuns++
       emit('shatter',{i:p.i,point:touch.point});note('Guard broken')
     }else if(deflect)dmg*=a.heavy?.394:.089
@@ -418,10 +470,7 @@ function impact(ctx,p,a,touch,primary){
   const duel=boss&&!finish?hitClub(ctx,p,a,touch,dmg):null
   if(duel){dmg=duel.damage;deflect=duel.block;broke=duel.broke}
   const old=p.hp
-  p.hp=max(boss&&!finish?1:0,p.hp-Math.round(dmg))
-  if(boss&&p.hp===1&&old>1){
-    note('End the duel',1.32);p.guard=0
-  }
+  p.hp=max(boss?1:0,p.hp-Math.round(dmg))
   if(boss&&p.hp)phaseChange(ctx,p)
   const uninterrupted=duel?.hold&&p.hp>1
   if(!boss&&deflect&&p.hp&&!danger){
@@ -432,7 +481,7 @@ function impact(ctx,p,a,touch,primary){
     // into the flank, a broken guard or a burst can still interrupt it.
     const brace=!boss&&resistance(s,p,a)
     const resist=!boss&&p.hp>1&&!unstoppable&&(armored||brace||deflect&&danger)
-    p.pushYaw=touch.wave?bearing(s.wave.point,p):radial(s,p)
+    p.pushYaw=touch.wave?bearing(s.wave.point,p):touch.from?bearing(touch.from,p):radial(s,p)
     p.push=(resist?.46:burst?11*force:broke?8.5:a.heavy?5.91:3.01)*w.push*(boss?.63:1)
     if(!p.hp||!resist){
       cancel(p)
@@ -447,17 +496,16 @@ function impact(ctx,p,a,touch,primary){
       if(!p.hp)p.deadAt=s.time
       if(listOnly(s,p))s.nextAttack=min(s.nextAttack,p.delay)
     }
-    if(s.weapon==='wheel'&&a.heavy&&!deflect)driveIntoLine(ctx,p)
   }else if(p.cart&&!p.hp){
     p.fallen=s.time;emit('wrecked',{point:touch.point});meter(26);note('Axle shattered')
   }
-  if(deflect&&!broke&&p.hp&&!burst)rebound(s,a,p)
+  if(deflect&&!broke&&p.hp&&!burst&&weapon!=='spear')rebound(s,a,p)
   a.connected=true
   if(primary)a.contact=p.i
   const kind=!p.hp?'finish':broke?'heavy':deflect?'block':burst?'solar':a.heavy?'heavy':'slash'
-  hit(burst?0:!primary?3:a.slip?17:deflect?2:a.heavy?13:8)
-  emit('contact',{i:p.i,kind,point:touch.point,offset:s.time-a.start-a.hit,damage:old-p.hp,action:a.id,weapon:s.weapon,
-    fallen:!p.hp,primary,serial:a.serial,stored:a.charge,wave:!!touch.wave,cart:!!p.cart,club:!!touch.club})
+  hit(burst||deflect?0:!primary?3:a.slip?17:a.rushed?2:a.heavy?13:8)
+  emit('contact',{i:p.i,kind,point:touch.point,offset:s.time-a.start-a.hit,damage:old-p.hp,action:a.form?.shield?'ram':a.id,weapon,
+    fallen:!p.hp,primary,serial:a.serial,wave:!!touch.wave||!!touch.area,cart:!!p.cart,club:!!touch.club})
   if(primary){
     const heavy=a.heavy||broke
     const force=!p.hp||broke?1.54:heavy?1.07:deflect?.35:.644
@@ -467,15 +515,34 @@ function impact(ctx,p,a,touch,primary){
   if(finish&&!boss){s.hp=min(100,s.hp+10);meter(8);note('Second wind')}
 }
 function listOnly(s,p){return s.men.every(other=>other===p||!other.hp)}
-function driveIntoLine({s,emit},p){
-  const dx=sin(p.pushYaw),dz=cos(p.pushYaw)
-  for(const q of s.men){
-    if(q===p||!q.hp||distance(p,q)>2.18)continue
-    const along=(q.x-p.x)*dx+(q.z-p.z)*dz
-    if(along<.05||abs((q.z-p.z)*dx-(q.x-p.x)*dz)>.97)continue
-    cancel(q);breakLine(q);pose(s,q,'Hit');q.pushYaw=p.pushYaw;q.push=7.49;q.stun=s.time+.63
-    emit('bodyCheck',{i:q.i})
+// The ground, and the men around it, take part of a full gada blow.
+function quake(ctx,a,point){
+  const {s,emit,shock}=ctx,{radius,weight}=a.form.splash
+  a.quaked=true
+  const {x,z}=point
+  if(a.heavy){
+    emit('quake',{point,radius,serial:a.serial})
+    if(!a.connected)shock(1.02,.05)
   }
+  for(const p of opponents(s)){
+    if(a.touched.has(p.i)||p.cart||p.entering)continue
+    const d=max(0,hypot(p.x-x,p.z-z)-.28)
+    if(d>radius)continue
+    a.touched.add(p.i)
+    if(!a.connected)a.impact=s.time
+    const u=d/radius,far=max(.001,hypot(p.x-x,p.z-z))
+    const mark={x:p.x+(x-p.x)/far*.19,y:point.y+(a.heavy?.42:0),z:p.z+(z-p.z)/far*.19}
+    impact(ctx,p,a,{point:point.clone?.().set(mark.x,mark.y,mark.z)??mark,area:weight*(1-.45*u),from:{x,z},guard:false,force:1-.4*u},!a.connected)
+  }
+}
+function groundUnder({s,rig}){
+  if(rig){
+    const p=rig.contacts.weapon.now[0].clone()
+    p.y=rig.world.soil(p.x,p.z)+.03
+    return p
+  }
+  const {x,z,yaw}=s.hero
+  return {x:x+sin(yaw)*1.45,y:.03,z:z+cos(yaw)*1.45}
 }
 function strike(ctx) {
   const {s,emit,complete,rig}=ctx
@@ -486,7 +553,16 @@ function strike(ctx) {
   const early=rig?lead(s.weapon,burst):0
   const late=!rig&&!burst?0:s.weapon==='mace'?.137:burst?.174:.114
   if(a.pair&&s.time<a.pair.swap){checkBind(ctx,a);return}
-  if(dt < -early)return
+  // The head passes everyone on each turn of the whirlwind. Give every
+  // turn its own set of targets, split half way between two passes.
+  const age=s.time-a.start,passes=a.form?.passes??[]
+  const turning=passes.length>0&&dt < -early
+  if(turning){
+    if(age<gadaAge(a,passes[0])-.15)return
+    const turn=passes.filter(t=>age>gadaAge(a,t)+.3).length
+    if(turn!==(a.turn??0)){a.turn=turn;a.touched=new Set()}
+  }else if(passes.length&&!a.last){a.last=true;a.touched=new Set()}
+  else if(dt < -early)return
   const arc=burst?PI:(a.id==='thrust'?.64:a.heavy?1.45:1.31)*w.arc
   const range=burst&&!rig?a.reach+.469:2.38+w.reach+(a.heavy?.21:0)
   const targets=opponents(s).sort((x,y)=>(y===a.target)-(x===a.target))
@@ -494,23 +570,25 @@ function strike(ctx) {
     if(a.touched.has(p.i)||gap(s,p)>range+(p.cart?.873:0)||facing(s,p)>arc||finish&&p!==a.target)continue
     const touch=rig?rig.contacts.strike(s,p):{}
     if(!touch)continue
+    if(turning)touch.turning=true
     const first=!a.connected
     a.touched.add(p.i)
     if(first){
       a.landed=true;a.impact=s.time
       if(a.pair)a.pair.blow=touch.point
-      if(a.charge)s.stored=max(0,s.stored-a.charge)
-      if(!a.stroke.endChain)s.previous={id:a.id,until:s.time+.68}
+      if(!a.stroke.endChain)s.previous={id:a.form?.shield?'ram':a.id,until:s.time+.68}
     }
     impact(ctx,p,a,touch,first)
-    if(burst&&first)radiate(ctx,a,touch)
+    if(burst&&first&&!turning)radiate(ctx,a,touch)
+    if(first&&a.form?.splash?.radius&&touch.point&&!a.quaked)quake(ctx,a,touch.point)
     if(a.closed)break
   }
-  if(burst)radiate(ctx,a)
+  if(burst&&!turning)radiate(ctx,a)
+  if(a.form?.ground&&!a.quaked&&age>=gadaAge(a,a.form.ground))quake(ctx,a,groundUnder(ctx))
   if(!s.relief.length&&!opponents(s).length){
     a.closed=true
-    complete(s.scene.final?.001:finish?1.92:1.568)
-  }else if(dt>=late || finish&&a.connected){
+    complete(finish?1.92:1.568)
+  }else if(!turning&&(dt>=late || finish&&a.connected)){
     a.closed=a.landed=true
     if(!burst&&!a.connected)emit('miss',{weapon:s.weapon,action:a.id})
   }
@@ -529,10 +607,7 @@ function pressureWave(ctx){
       const touch=edgeHit(ctx,wave,p)
       if(!touch)continue
       a.touched.add(p.i)
-      if(!a.connected){
-        a.impact=s.time
-        if(a.charge)s.stored=max(0,s.stored-a.charge)
-      }
+      if(!a.connected)a.impact=s.time
       impact(ctx,p,a,touch,!a.connected)
     }
     if(!s.relief.length&&!opponents(s).length)ctx.complete(1.568)
@@ -579,6 +654,7 @@ function resolve(ctx,event,p,touch) {
   if(dodged || out){
     event.outcome=out?'wide':'evade'
     if(dodged){
+      s.exertion=null;s.stamina=min(100,s.stamina+10)
       s.stats.dodges++; s.counter=s.time+.71; s.counterType='dodge';meter(13)
       if(s.time-a.start<.18){s.stats.perfect++;meter(9);note('Perfect evade',.54);shock(.45,.045)}
     }
@@ -601,10 +677,10 @@ function resolve(ctx,event,p,touch) {
     event.outcome=catches?'caught':perfect?'parry':'blocked'
     if(catches){
       s.stored=min(3,s.stored+1)
-      note('Arrows caught  ·  Heavy to return',1.16);meter(12)
+      note('Volley blocked  ·  '+s.stored+' / 3',.86);meter(12)
     }
     if(perfect){
-      s.stats.parries++
+      s.exertion=null;s.stats.parries++
       s.counter=s.time+.835;s.counterType='parry';s.lastPerfect=s.time
       if(p){
         if(p.style==='mace')parryClub(ctx,p)
@@ -612,7 +688,7 @@ function resolve(ctx,event,p,touch) {
           breakLine(p);pose(s,p,'Hit');p.pushYaw=radial(s,p);p.push=2.31
           p.stun=s.time+.99;p.delay=p.stun+.22;p.openUntil=p.delay
         }
-        s.foe=p;s.targetUntil=s.time+.73
+        if(!s.locked){s.foe=p;s.targetUntil=s.time+.73}
       }
       meter(26);s.stamina=min(100,s.stamina+19)
       if(!catches)note('Deflected',.54)
@@ -620,12 +696,14 @@ function resolve(ctx,event,p,touch) {
       shock(1.12,.097,-1)
     }else{
       spend(cost)
-      shift(s.hero,s.hero.yaw,-.11)
+      a.contactYaw=s.hero.yaw
       shock(.48,.042,-1)
     }
     a.received=s.time;a.deflected=perfect
+    if(perfect&&a.lift!=null)a.span=s.time-a.start+.425
+    a.blade=!!touch?.blades
     s.defensive=s.time
-    emit(perfect?'parry':'blocked',{i:event.from,catches,point:touch?.point,error:touch?.error,offset:s.time-event.at})
+    emit(perfect?'parry':'blocked',{i:event.from,catches,blades:a.blade,lever:touch?.arm,gap:touch?.gap,point:touch?.point,error:touch?.error,offset:s.time-event.at})
   }else{
     if(braced&&!red){
       if(!intercepted)note('Late guard',.51)
@@ -665,6 +743,10 @@ function threats(ctx){
 }
 export function fightStep(ctx,dt) {
   const {s}=ctx
+  if(s.stand){
+    endure(ctx,dt)
+    if(s.stand.ending){finalApproach(s,dt);return}
+  }
   if(s.clearAt&&s.scene.final)return
   s.radius=max(s.scene.radius,s.radius-dt*.872)
   if(!s.clearAt){refill(ctx);lock(ctx)}
@@ -673,11 +755,22 @@ export function fightStep(ctx,dt) {
   moveHero(ctx,dt)
   tactics(ctx,dt)
   ctx.rig?.sample(s)
+  if(!s.clearAt&&(s.action?.id==='spear'||s.spears.some(p=>p.flight&&!p.flight.landed))){
+    flySpears(ctx,opponents(s),impact)
+    if(!s.relief.length&&!opponents(s).length)ctx.complete(1.57)
+  }
   if(!s.clearAt)strike(ctx)
   pressureWave(ctx)
   if(!s.clearAt)threats(ctx)
-  if(!s.clearAt){
+  if(s.scene.wardOnly){
+    // Turn the wheel toward the shooting flank. Only a real interception
+    // advances the stand. Stepping clear buys time but does not count.
+    if(s.stored===3)ctx.complete(.82)
+    else if(s.danger)s.cameraYaw=approach(s.cameraYaw,radial(s,stations(s)[s.danger.shooter]),dt*2.3)
+  }else if(!s.clearAt&&!s.action?.groupSweep){
+    // A single Solar Arc can hand the lock to several soldiers. Keep
+    // the viewing axis through the sweep, then follow the surviving foe.
     const yaw=radial(s,s.foe)
-    s.cameraYaw=approach(s.cameraYaw,yaw,dt*(s.targetUntil>s.time?5.24:3.52))
+    s.cameraYaw=approach(s.cameraYaw,yaw,dt*(s.locked||s.targetUntil>s.time?5.24:3.52))
   }
 }

@@ -139,7 +139,13 @@ export function cohorts(host,slices,tables,time,shader,resources,soil,formation)
   const table=tables[id],e=table.e,copies=ranks[id]
   const total=copies.length
   const orders=new Float32Array(total*4),slopes=new Float32Array(total*3)
+  // On foot the shield line hides the backs of the companies. The
+  // first two turns keep a staggered second row. The next two need
+  // only a silhouette. Beyond them the standards and volleys still
+  // rise above the haze. Keep original instance IDs for road changes.
+  const arena=[]
   for(const [i,p] of copies.entries()){
+    if(p.ring<4&&p.row<(p.ring<2?2:1))arena.push(i)
     p.size*=e.launch?1.013:1.037
     p.y=soil(p.x,p.z)
     p.color=undefined
@@ -158,6 +164,9 @@ export function cohorts(host,slices,tables,time,shader,resources,soil,formation)
     row.setAttribute('aBank',new T.InstancedBufferAttribute(root?slopes:new Float32Array(slopes.length),3))
     if(source.userData.print)resources.textures.add(source.userData.print)
     const mat=level===0?table.standard:printedSkin(table,source,time,shader)
+    // Let the front ranks use this same atlas, palette and surface
+    // when a fighter is too small to resolve the chased armour.
+    if(level===2){table.field.geometry=source;table.field.material=mat}
     let draw
     if(root){
      formation(host,'Lances • '+id+' / column',row,mat,copies,false)
@@ -178,7 +187,7 @@ export function cohorts(host,slices,tables,time,shader,resources,soil,formation)
   const source=rows[4]
   for(const o of rows)o.boundingSphere=source.boundingSphere.clone()
   source.userData.envelope=1.76
-  source.userData.collect=()=>column(source,rows)
+  source.userData.collect=()=>column(source,rows,null,arena)
   if(e.launch)flocks.push(salvo(source,e,time))
  }
  return flocks
@@ -212,7 +221,7 @@ function packCohort(src,dst,ids,n,size){
  }
 }
 
-export function column(source,rows,support=null){
+export function column(source,rows,support=null,arena=null){
  const centre=support?.centre??1.27,bound=support?.radius??2.309,steps=support?.cuts??cuts
  const c0=steps[0]*steps[0],c1=steps[1]*steps[1],c2=steps[2]*steps[2],c3=steps[3]*steps[3],c4=steps[4]*steps[4]
  const total=source.count
@@ -257,7 +266,7 @@ export function column(source,rows,support=null){
  const primaryPlanes=new Float32Array(30)
  const primaryVersions=new Int32Array(input.length).fill(-1)
  let primaryEyeX=NaN,primaryEyeY=NaN,primaryEyeZ=NaN,primaryScale=NaN,primaryFixed=undefined
- let primaryValid=false
+ let primaryValid=false,primaryArena=false
  let active=false
  function samePrimary(planes,eye,scale,fixed){
   if(!primaryValid||eye.x!==primaryEyeX||eye.y!==primaryEyeY||eye.z!==primaryEyeZ||scale!==primaryScale||fixed!==primaryFixed)return false
@@ -279,9 +288,10 @@ export function column(source,rows,support=null){
   const mainLayer=layers.isEnabled(0)
   const scale=unit*((support?options.herdError:options.rankError)??1)*(shadow||!mainLayer?1.:1.16)
   const fixed=support?options.herdLevel:options.rankLevel
+  const reduced=!!(arena&&options.innerArena&&fixed==null)
   // The motion pass on layer 8 uses the exact same jittered camera and tier
   // scale as the main pass; reuse the already-packed slot-0 GPU buffers directly.
-  if(!mainLayer&&samePrimary(planes,eye,scale,fixed)){
+  if(!mainLayer&&reduced===primaryArena&&samePrimary(planes,eye,scale,fixed)){
    for(let bIdx=0;bIdx<batches.length;bIdx++){
     const b=batches[bIdx],slot=b.slots[0],n=b.enabled&&slot.lastKept>0?slot.lastKept:0
     b.mesh.count=n
@@ -303,7 +313,9 @@ export function column(source,rows,support=null){
   const fixedIdx=hasFixed?clamp(round(fixed),0,5):0
   // The poses are expressed in world metres. Use the torso for projected
   // size and a separate full swept lance sphere for conservative clipping.
-  for(let i=0,k=0;i<total;i++,k+=16){
+  const count=reduced?arena.length:total
+  for(let j=0;j<count;j++){
+   const i=reduced?arena[j]:j,k=i*16
    const s5=matrix[k+5],size=s5<0?-s5:s5
    const x=matrix[k+12],y=matrix[k+13]+size*centre,z=matrix[k+14],r=bound*size
    if(y<-22.)continue
@@ -323,6 +335,7 @@ export function column(source,rows,support=null){
    if(b.enabled)b.ids[b.n++]=i
   }
   if(slotIdx===0){
+   primaryArena=reduced
    primaryPlanes.set(planes)
    primaryEyeX=ex;primaryEyeY=ey;primaryEyeZ=ez;primaryScale=scale;primaryFixed=fixed
    for(let j=0;j<input.length;j++)primaryVersions[j]=input[j].version

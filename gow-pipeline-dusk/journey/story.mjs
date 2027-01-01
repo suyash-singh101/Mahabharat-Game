@@ -1,8 +1,8 @@
 import {fightingRadius} from './arena.mjs'
 
 // An adaptation of Drona Parva XXXII–XLVII. The ring divisions and
-// challenges are original to this game. A passage ends on a win,
-// never because the music finished or the chariot passed a distance marker.
+// challenges are original to this game. Combat decides each transition.
+// The last duel ends when Abhimanyu runs out of strength.
 export const rings = [
   'The breach', 'The last answer', 'Beyond the gate', 'A father’s order',
   'On foot', 'The wheel', 'The last duel',
@@ -27,6 +27,9 @@ export const interludes = {
   order:   {title:'The father’s order', caption:'Duryodhana sends six bowmen against his son’s killer.'},
   counsel: {title:'The bow', caption:'Drona signals Karna to strike from behind.'},
   silence: {title:'The last duel', caption:'Dushasana’s son steps into the circle.'},
+  wreck:   {title:'The broken bow', caption:'Karna cuts the bow. Abhimanyu loses his chariot.'},
+  disarm:  {title:'Disarmed', caption:'The sword breaks. The shield gives way.'},
+  stand:   {title:'Who rises first', caption:'Both men fall. Dushasana’s son rises first.'},
   lament:  {title:'Abhimanyu', caption:'Kurukshetra   ·   The thirteenth day'},
 }
 
@@ -46,13 +49,6 @@ export const scenes = [
   ], {checkpoint:true, teach:'arrows', stagger:4.4, lines:[
     line(.4, 4.75, 'Sanjaya', 'Bhima had promised to follow close behind.', 'promise'),
   ]}),
-  exchange('boarding', 1, 'bow', 8.28, {
-    beats:[
-      beat(1.45, 2.24, 'guard', 'Catch the shaft', 'bind', {contact:.136,miss:.155}),
-      beat(4.38, 2.63, 'heavy', 'Drive him back', 'throw', {hold:.794,contact:.517,miss:.396}),
-    ],
-    cues:[[.18,'collision'], [3.93,'strain'], [7.72,'answer']],
-  }),
   ride('pursuit', 2, 'Drive back the chariots', [
     rider('Dushasana', 285, 'volley', -1),
     rider('Karna', 360, 'bowman', 1, 1.09),
@@ -75,16 +71,11 @@ export const scenes = [
     rider('Kritavarma', 366, 'volley', -1, 1.16),
     {...rider('Kripa', 212, 'bowman', -1, .94),mount:'howdah'},
     {...rider('Ashwatthama', 262, 'volley', 1, .96),mount:'howdah'},
-  ], {checkpoint:true, stagger:0, hazard:'six', teach:'burst', exit:'counsel' }),
-  exchange('wreck', 5, 'bow', 12.75, {
-    checkpoint:true, title:true, startAt:3.524,
-    beats:[beat(8.58, 2.38, 'dodge', 'Leap clear', 'leap', {contact:.27,missAt:10.695})],
-    cues:[[3.618,'draw'], [5.15,'arrowClose'], [5.57,'snap'], [6.64,'rain'], [7.197,'crash'], [10.695,'ground'], [10.976,'steel'],[11.278,'land']],
-  }),
+  ], {checkpoint:true, stagger:0, hazard:'six', teach:'salvo', exit:['counsel','wreck'] }),
   fight('vanguard', 5, 'sword', 'Shatter the spear line', [
     foot(0, 'Spearman', 112, 'jab'), foot(1, 'Flanker', 130, 'swift', 0, 1.02),
     foot(2, 'Spear captain', 238, 'captain', 63, 1.1),
-  ], {checkpoint:true, teach:'blade', grace:1.82}),
+  ], {checkpoint:true, title:true, teach:'blade', grace:1.82}),
   fight('chargeLane', 5, 'sword', 'Turn the elephant against its guard', [
     foot(1, 'Tusker guard', 213, 'swift', 42, 1.05),
     foot(0, 'Pikeman', 166, 'jab', 0, 1.06),
@@ -94,28 +85,18 @@ export const scenes = [
     foot(0, 'Royal guard', 186, 'swift', 38),
     foot(1, 'Flanker', 191, 'jab', 0, 1.09),
     foot(2, 'Shield captain', 325, 'captain', 112, 1.13),
-  ], {checkpoint:true, hazard:'rain', teach:'rain',relief:[
+  ], {checkpoint:true, hazard:'rain', teach:'rain', exit:'disarm',relief:[
     foot(0, 'Royal pikeman', 139, 'jab', 30, 1.04),
     foot(1, 'Royal swordsman', 131, 'swift', 38),
   ]}),
-  exchange('disarm', 6, 'sword', 10.55, {
-    title:true, checkpoint:true,
-    beats:[beat(3.454, 1.49, 'guard', 'Cover your face', 'cover', {contactAt:4.2,missAt:4.2}),
-      beat(7, 1.52, 'finish', 'Lift the wheel', 'lift', {wait:true,hold:.668})],
-    cues:[[1.52,'arrowClose'], [1.97,'steelBreak'], [3.5,'rain'], [4.2,'shieldBreak'], [6.28,'wood']],
+  exchange('disarm', 6, 'none', 10.55, {
+    title:true, checkpoint:true, startAt:5.38,
+    beats:[beat(7, 1.52, 'finish', 'Lift the wheel', 'lift', {wait:true,hold:.668})],
+    cues:[[6.28,'wood']],
   }),
-  fight('wheel', 6, 'wheel', 'Drive the rim through their shields', [
-    foot(0, 'Standard bearer', 192, 'jab', 75), foot(1, 'Vanguard', 237, 'swift', 60, 1.08),
-    foot(2, 'Royal guard', 315, 'captain', 112, 1.13),
-  ], {checkpoint:true, teach:'wheel', hazard:'shots'}),
-  fight('drona', 6, 'wheel', 'Drive Drona’s guard back', [
-    foot(2, 'Drona’s sentinel', 392, 'brute', 135, 1.15),
-    foot(0, 'Retainer', 224, 'swift', 50, 1.06),
-    foot(1, 'Retainer', 228, 'jab', 55, 1.08),
-  ], {checkpoint:true, hazard:'cross',relief:[
-    foot(1, 'Pursuer', 172, 'swift', 45, 1.08),
-    foot(0, 'Drona’s pikeman', 187, 'jab', 72, 1.02),
-  ]}),
+  fight('wheel', 6, 'wheel', 'Block three volleys', [], {
+    checkpoint:true, teach:'wheel', hazard:'cross', wardOnly:true,
+  }),
   exchange('splinter', 7, 'wheel', 9.52, {
     title:true, checkpoint:true,
     beats:[beat(1.166, 2.02, 'guard', 'Brace the wheel', 'brace', {hold:.691,contactAt:2.32,missAt:2.32}),
@@ -134,16 +115,26 @@ export const scenes = [
     foot(1, 'Gandhara pikeman', 152, 'jab', 42),
     foot(0, 'Gandhara swordsman', 164, 'swift', 51, 1.09),
   ]}),
-  fight('duel', 7, 'mace', 'Bring him down', [
+  fight('duel', 7, 'mace', 'Hold your ground', [
     foot(2, 'Dushasana’s son', 984, 'mace', 0, 1.13),
-  ], {checkpoint:true, teach:'duel', grace:1.32, final:true}),
-  exchange('fall', 7, 'mace', 7.62, {
-    exit:'lament',
-    beats:[beat(4.307,2.72,'heavy','Rise', 'rise', {hold:1.012,contactAt:5.304,missAt:5.304,harmless:true})],
-    cues:[[.17,'mutual'], [1.13,'ground'], [2.23,'breath'], [4.71,'drag'], [6.33,'step'], [7.59,'lastBlow']],
-  }),
+  ], {checkpoint:true, teach:'duel', grace:1.32, final:true, exit:['stand','lament']}),
 ]
 export const sceneById = Object.fromEntries(scenes.map((s, i) => [s.id, {...s, index:i}]))
+// Keep the paired rig study available to the pose checks, outside the campaign.
+const boardingStudy =
+  exchange('boarding', 1, 'bow', 8.28, {
+    beats:[
+      beat(1.45, 2.24, 'guard', 'Catch the shaft', 'bind', {contact:.136,miss:.155}),
+      beat(4.38, 2.63, 'heavy', 'Drive him back', 'throw', {hold:.794,contact:.517,miss:.396}),
+    ],
+    cues:[[.18,'collision'], [3.93,'strain'], [7.72,'answer']],
+  })
+sceneById.boarding={...boardingStudy,index:sceneById.road.index}
+
+// Saves made before the film edits land on the next playable checkpoint.
+export function checkpointId(id){
+  return id==='wreck'?'vanguard':id==='drona'?'wheel':id
+}
 export const settings = {
   story:   { hurt:.55, pace:.85, window:.33, heal:34, floor:86, timing:1.32 },
   warrior: { hurt:1, pace:1, window:.235, heal:22, floor:63, timing:1 },

@@ -38,7 +38,7 @@ export function archery(cast,flare){
  }
  const matrix=new T.Matrix4(),scale=vec(),orientation=quat()
  const arrows=[],bolts=[]
- let prior='',rng=random(17),fired=0,stored=0
+ let prior='',rng=random(17)
  function send(p,along,light=0,width=1,retract=0,length=1){
    if(draw.count>=draw.instanceMatrix.count)return
    orientation.setFromUnitVectors(UP,along)
@@ -57,7 +57,7 @@ export function archery(cast,flare){
    embed(node,p,axis,shot,now)
    arrows.push(shot)
  }
- const clear=()=>{prior='';arrows.length=bolts.length=0;draw.count=0;iron.visible=false;rng=random(17);stored=fired=0}
+ const clear=()=>{prior='';arrows.length=bolts.length=0;draw.count=0;iron.visible=false;rng=random(17)}
  function create(shot){
    shot.clock=shot.start
    shot.point=shot.from.clone()
@@ -86,13 +86,13 @@ export function archery(cast,flare){
      return pt
    }
    const primary={from:start,start:e.time,end:e.time+e.flight,aimAt,node,i:r.i,serial:e.serial,player:true,
-     result:e.result,broadhead:e.broadhead,cover,bright:e.charged||e.burst?1:2,life:2.89}
+     result:e.result,broadhead:e.broadhead,cover,bright:e.charged?1:2,life:2.89}
    create(primary)
-   if(e.burst)for(let j=0;j<4;j++){
-     const a=j*PI*.5
-     create({...primary,bright:2,arc:2+1.82*j,width:1.21,
-       aimAt:left=>aimAt(left).add(vec(sin(a)*.153,cos(a)*.184,.17*sin(a)))})
-   }
+ }
+ // Three spokes apart gives each of the fifteen shafts a different seat.
+ function spoke(index){
+   const angle=(1+3*index)*PI/8,r=.34+(index%3)*.099
+   return vec(sin(angle)*r,cos(angle)*r,.058)
  }
  function incoming(s,e){
    if(s.mounted)return returnFire(cast,s,e,create)
@@ -102,7 +102,10 @@ export function archery(cast,flare){
    const from=e.i>=0?cast.shooters[e.i]?.muzzle:sources[0]??cast.raid?.targets.salvo
    const count=rain?44:1
    for(let j=0;j<count;j++){
-     const central=j===0,fan=rain&&!central
+     // A handful of shafts in each volley converge on different spokes.
+     // The rest strike the soil. They all share one defensive window.
+     const shaft=s.scene.wardOnly&&j<5
+     const central=j===0,fan=rain&&!central&&!shaft
      const span=fan?(j<9?.794+.531*rng():1.48+2.39*rng()):0
      const angle=j*2.4+1.01*rng()
      const forward=dir(yaw)
@@ -113,6 +116,7 @@ export function archery(cast,flare){
      const source=mark?mark.clone():
        pt.clone().addScaledVector(forward,-distance).add(vec(rng()-.5,rain?12:3.6,.24))
      const spread=.37*rng()-.223
+     const rim=shaft?spoke(s.stored*5+j):null
      const end=e.time+e.flight+(fan&&!mark?spread:0)
      const aimAt=()=>{
        if(fan)return pt
@@ -120,28 +124,13 @@ export function archery(cast,flare){
        const outcome=e.event?.outcome
        const caught=['parry','caught','blocked'].includes(outcome)
        const near=Math.hypot(s.hero.x-x,s.hero.z-z)<(e.event?.radius??.76)
-       if(caught||!outcome&&near&&guard&&(!rain||s.weapon==='wheel'))return cast.contacts.cover.clone()
+       if(caught||!outcome&&near&&guard&&(!rain||s.weapon==='wheel'))
+         return rim?wheel.localToWorld(rim.clone()):cast.contacts.cover.clone()
        if(outcome==='hit')return cast.chest()
        return vec(x,soil(x,z)+1.26,z)
      }
-     create({start:e.time,end,from:source,aimAt,fan,hostile:true,event:e.event,bright:fan?j<33?2:0:1,
+     create({start:e.time,end,from:source,aimAt,fan,rim,hostile:true,event:e.event,bright:fan?j<33?2:0:1,
        width:central?1.33:1.587,life:fan?8.17:.36})
-   }
- }
- function releaseStored(s,e){
-   if(e.type==='contact'&&e.primary&&e.stored){
-     const batch=arrows.filter(o=>o.node===wheel)
-     for(let i=0;i<batch.length;i++){
-       const old=batch[i]
-       old.end=s.time
-       const p=s.men.find(p=>p.i===e.i)??s.foe
-       if(!p)continue
-       const source=wheel.localToWorld(old.position.clone())
-       const node=cast.unit[p.i].node('JOBack3')
-       const target=get(node).add(vec(.078*sin(i*8),.151*cos(i*11),0))
-       create({from:source,start:s.time,end:s.time+.107,aimAt:()=>target,node,bright:1,life:.944})
-     }
-     stored=0
    }
  }
  function settle(s,q,axis){
@@ -187,11 +176,12 @@ export function archery(cast,flare){
        flare('arrow',q.point,axis,.677)
        embed(q.wound,q.point,axis,q,s.time)
        q.depth=-.069;q.life=.556
-     }else if(guard&&!moved&&s.weapon==='wheel'&&stored<3){
-       const angle=.44+stored*2.37,r=.286+(.177+stored*.2)%.41
-       const to=wheel.localToWorld(vec(sin(angle)*r,cos(angle)*r,.083))
-       const d=wheel.getWorldDirection(vec()).negate()
-       embed(wheel,to,d,q,s.time);q.life=90;stored++
+     }else if(guard&&!moved&&q.rim){
+       const point=wheel.localToWorld(q.rim.clone())
+       const normal=wheel.getWorldDirection(vec()).negate()
+       embed(wheel,point,normal.lerp(axis,.31).normalize(),q,s.time)
+       q.life=90;q.depth=.021
+       flare('block',point,axis,.59)
      }else{
        if(!moved&&!(s.mounted&&guard))flare(guard?'parry':'arrow',q.point,axis,guard?1.09:.51)
        const speed=moved?17:5.37
@@ -270,14 +260,13 @@ export function archery(cast,flare){
  }
  function update(s,events){
    if(prior!==s.id){
-     if(!(prior==='wheel'&&s.id==='drona'))clear()
-     // A checkpoint stores the number of shafts. Re-seat them if their
-     // previous world transforms went away when the page reloaded.
-     while(s.weapon==='wheel'&&stored<s.stored){
-       const angle=.44+stored*2.37,r=.286+(.177+stored*.2)%.41
-       const point=wheel.localToWorld(vec(sin(angle)*r,cos(angle)*r,.083))
-       pin(point,wheel.getWorldDirection(vec()).negate(),wheel,s.time,90)
-       stored++
+     if(!(prior==='wheel'&&s.id==='splinter')){
+       clear()
+       // A restart at the final brace has no preceding arrow flights.
+       if(s.id==='splinter')for(let i=0;i<s.stored*5;i++){
+         const point=wheel.localToWorld(spoke(i))
+         pin(point,wheel.getWorldDirection(vec()).negate(),wheel,s.time,90,.021)
+       }
      }
      prior=s.id
    }
@@ -286,7 +275,6 @@ export function archery(cast,flare){
      if(e.id!==s.id)continue
      if(e.type==='loose')fire(s,e)
      else if(e.type==='incoming')incoming(s,e)
-     else if(e.type==='contact')releaseStored(s,e)
      else if(e.type==='pierced'){
        const p=s.riders[e.i]
        const shield=e.blocked||e.broke?cast.shooters[e.i].guardMount?.cover:null

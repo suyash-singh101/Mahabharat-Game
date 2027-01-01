@@ -1,7 +1,8 @@
+import {nearbySpear} from './spears.mjs'
 import {vec} from '../native-rig/anatomy.mjs'
 import {rings,numerals} from './story.mjs'
 import {sequence,icon,sun,knot} from './emblems.mjs'
-import {glyphs} from './cue.mjs'
+import {glyphs} from '../combat-controls.mjs'
 import {clamp,smooth} from './math.mjs'
 const {abs,min,max,PI,hypot,atan2,sin}=Math
 const key=(d,k)=>'<kbd>'+glyphs[d][k]+'</kbd>'
@@ -40,19 +41,23 @@ function teaching(s,device){
   const pad=device==='pad'||device==='dual'
   const dir=pad?'LS':'A D'
   const back=pad?'LS ↓':'S'
-  const text=(a,b)=>a+'<i>◆</i>'+b
+  // A geometric glyph can trigger a platform font search on the first hint.
+  // Use the same CSS diamond on every device.
+  const text=(a,b)=>a+'<i aria-hidden="true"></i>'+b
   const t=s.age
+  if(s.scene.kind==='fight'&&!s.scene.wardOnly&&s.counter<=s.time&&s.stamina<21&&s.danger&&!s.danger.red)
+    return text(k('guard')+' Parry to recover',k('light')+' Counter')
   switch(s.scene.teach){
     case 'arrows':return s.danger?.kind==='arrow'?text(k('guard')+' Split the arrow',k('light')+' Counter'):
-      t<5.32?text(k('light')+' Loose', 'Hold '+k('heavy')+' to pierce') :
-      t<10.31?text('<kbd>'+dir+'</kbd> Steer',k('target')+' Aim at another rider'):t<16?'Release '+k('heavy')+' at the gold flash for a perfect shot':''
+      t<5.32?text(k('light')+' Shoot or hold to draw', k('dodge')+' Dodge') :
+      t<10.31?text('<kbd>'+dir+'</kbd> Steer',k('target')+' Aim at another rider'):t<16?'Release '+k('light')+' at the gold flash for a perfect shot':''
     case 'switch':return t<6?text(k('target')+' Switch targets', k('guard')+' Deflect gold shots'):''
     case 'focus':return t<6?'Hold <kbd>'+back+'</kbd> to slow time and draw':''
-    case 'burst':return t<6?k('burst')+' Sun volley when the sun fills':''
+    case 'salvo':return t<6?text(k('guard')+' Deflect gold shots',k('dodge')+' Dodge red volleys'):''
     case 'blade':return t<5?text(k('light')+' Cut',k('heavy')+' Break guard'):t<10.7?text('Hold '+k('guard')+' to block','Tap just before impact to parry'):''
     case 'tusks':return t<5.35?'Lure the guards into the charge':''
     case 'rain':return t<5.49?'Get clear of the red ground':''
-    case 'wheel':return t<6?text('Hold '+k('guard')+' to catch arrows',k('heavy')+' Return them'):''
+    case 'wheel':return 'Hold '+k('guard')+' to block the volleys'
     case 'mace':return t<6&&s.cart?.hp?text(k('target')+' Select the chariot',k('heavy')+' Shatter the axle'):''
     case 'duel':return t<5.17?text(k('guard')+' Parry the shaft',k('dodge')+' Evade the slam'):''
     default:return ''
@@ -80,7 +85,7 @@ export function battleHUD(parent,game,cast,flags,dispatch){
      <div class="chain"></div>
     </div>
    </aside>
-   <div class="boss"><span></span><div>${knot}${meter('duel')}${knot}</div>${meter('balance')}</div>
+   <div class="boss"><span></span><div>${knot}${meter('balance')}${knot}</div><small>Balance</small></div>
    <div class="targets">${badges().repeat(6)}</div>
    <div class="sight"><svg viewBox="-20 -20 40 40">
     <path d="M-13 0H-7 M7 0H13 M0 -13V-7 M0 7V13"/>
@@ -106,7 +111,7 @@ export function battleHUD(parent,game,cast,flags,dispatch){
  const aim=find('sight'),draw=find('draw'),vitals=find('vitals'),hp=bar(root,'hp'),stamina=bar(root,'stamina')
  const dialOfSun=find('charge'),implement=find('implement'),reserve=find('reserve'),invoke=find('invoke')
  const chain=find('chain'),reeds=find('reeds')
- const boss=find('boss'),duel=bar(boss,'duel'),balance=bar(boss,'balance')
+ const boss=find('boss'),balance=bar(boss,'balance')
  const objective=find('objective'),guide=find('guidance'),caption=find('caption'),feedback=find('report'),counter=find('counter')
  const warning=find('warning'),clock=find('countdown'),hurt=find('hurt')
  const stations=Array.from(root.querySelectorAll('.foe')).map(el=>({
@@ -160,26 +165,26 @@ export function battleHUD(parent,game,cast,flags,dispatch){
    hp(s.hp*.01,t,id);stamina(s.stamina*.01,t,id)
    root.dataset.tag=id
    vitals.classList.toggle('weak',s.hp<28)
+   vitals.classList.toggle('tired',s.stamina<21||!!s.action?.rushed)
    round(dialOfSun,s.charge*.01)
-   reserve.classList.toggle('full',s.charge>=100)
-   const ready=s.charge>=100&&dev!=='touch'
+   const sunReady=(s.weapon==='sword'||s.weapon==='mace')&&s.charge>=100
+   reserve.classList.toggle('full',sunReady)
+   const ready=sunReady&&dev!=='touch'
    on(invoke,ready)
    if(ready)set(invoke,glyphs[dev].burst)
    const count=s.chain
-   on(chain,count>=3)
+   on(chain,count>=3&&!s.mounted&&!s.scene.wardOnly)
    if(count>=3)set(chain,count+'  ×')
    on(reeds,s.weapon==='wheel')
    if(s.weapon==='wheel')for(let i=0;i<3;i++)reeds.children[i].style.opacity=i<s.stored?1:.25
    const final=s.scene.final&&s.foe
    on(boss,final)
    if(final){
-     duel(s.foe.hp/s.foe.max,t,id)
      balance(s.foe.balance*.01,t,id)
      boss.classList.toggle('exposed',s.foe.openUntil>s.time)
      boss.classList.toggle('buckled',s.time-s.foe.buckled<.658)
      boss.dataset.tag=id
      set(boss.querySelector('span'),s.foe.name)
-     boss.dataset.phase=s.phase
    }
  }
  function names(){
@@ -197,6 +202,7 @@ export function battleHUD(parent,game,cast,flags,dispatch){
      if(!inside(tag)||s.scene.final){on(el,false);continue}
      const primary=target===p
      el.classList.toggle('chosen',primary)
+     el.classList.toggle('locked',primary&&s.locked)
      const name=primary?p.name:''
      on(title,primary)
      set(title,name)
@@ -266,14 +272,14 @@ export function battleHUD(parent,game,cast,flags,dispatch){
    round(clock,1-dt/d.wind)
    set(warning.querySelector('span'),flags.hints?(red?'Evade':catches?'Catch':s.mounted?'Deflect':'Parry'):'')
  }
- function update(){
-   const visible=s.mode==='play'&&!flags.hideUI
+ function update(staging=false){
+   const visible=(s.mode==='play'||staging)&&!flags.hideUI
    on(root,visible)
    if(!visible)return
    dev=flags.device
    if(root.dataset.input!==dev)root.dataset.input=dev
    width=innerWidth;height=innerHeight
-   const active=s.scene.kind!=='scene'&&!s.challenge
+   const active=s.scene.kind!=='scene'&&!s.challenge&&!s.stand?.ending
    if(root.dataset.play!==(active?'yes':'no'))root.dataset.play=active?'yes':'no'
    if(id!==s.id||s.elapsed<first){
      id=s.id;first=s.elapsed;advice=report=''
@@ -284,7 +290,7 @@ export function battleHUD(parent,game,cast,flags,dispatch){
    }
    const danger=1-smooth(s.time-s.hurtAt,.052,.725)
    const low=s.hp<24?.19+.073*sin(s.elapsed*5.1):0
-   soft(hurt,max(danger,low))
+   soft(hurt,max(danger,low)*(1-smooth(s.stand?.ending?.age??0,0,.68)))
    const text=flags.subtitles?s.line?.text:null
    on(caption,text&&!s.prompt)
    if(text)set(caption,text)
@@ -305,9 +311,11 @@ export function battleHUD(parent,game,cast,flags,dispatch){
      advice=hint
    }
    on(guide,hint)
-   const fin=target?.hp&&s.canFinish&&!s.clearAt&&!s.mounted&&!casting
-   const cue=fin?(dev==='touch'?'Finish':key(dev,'finish')+' '+(s.scene.final?'End the duel':'Finish')):
-     s.counter>s.time&&!s.action?.stroke&&flags.hints&&!s.clearAt&&dev!=='touch'?key(dev,'light')+' Counter':''
+   const fin=!s.stand&&target?.hp&&s.canFinish&&!s.clearAt&&!s.mounted&&!casting
+   const spear=flags.hints&&dev!=='touch'&&!s.clearAt&&!casting&&!s.action&&nearbySpear(s)
+   const cue=fin?(dev==='touch'?'Finish':key(dev,'finish')+' Finish'):
+     spear?key(dev,'spear')+' Throw spear':
+     !s.scene.wardOnly&&s.counter>s.time&&!s.action?.stroke&&flags.hints&&!s.clearAt&&dev!=='touch'?key(dev,'light')+' Counter':''
    if(cue!==report||!cue&&counter.innerHTML){
      counter.innerHTML=cue
      report=cue

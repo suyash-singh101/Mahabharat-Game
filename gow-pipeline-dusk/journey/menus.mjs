@@ -1,6 +1,6 @@
 import {icon,point,finial,divide} from './emblems.mjs'
 import {rings,numerals,sceneById} from './story.mjs'
-import {glyphs} from './cue.mjs'
+import {glyphs} from '../combat-controls.mjs'
 
 const capital=word=>word.charAt(0).toUpperCase()+word.slice(1)
 const ringName=ring=>numerals[ring-1]+'　·　'+rings[ring-1]
@@ -15,7 +15,7 @@ const chapters=[
   ['passage','Ring I','Clear the way','0:50'],
   ['gate','Ring II','The last answer','0:58'],
   ['princes','Ring III','A hundred princes','0:40'],
-  ['order','Ring IV','Watch me','0:22'],
+  ['order','Ring IV','Watch me','0:19'],
   ['counsel','Ring V','The teacher','0:41'],
   ['rim','Ring VI','The wheel','0:51'],
   ['silence','Ring VII','The last duel','0:18'],
@@ -82,7 +82,8 @@ export function menuLayer(root,game,profile,actions){
   function result(){
     const {elapsed,stats}=screen==='record'?prior().finished:s
     const rows=[['Battle time',timeLabel(elapsed)],['Longest chain',stats.best],['Deflections',stats.parries],
-      ['Evasions',stats.dodges],['Perfect draws',stats.perfect],['Second chances',stats.retries]]
+      ['Evasions',stats.dodges],['Perfect draws',stats.perfect],
+      stats.stand!=null?['Last stand',timeLabel(stats.stand)]:['Second chances',stats.retries]]
     return `<div class="rest result">
       ${finial}${title('Seven rings  ·  Battle record','Abhimanyu')}
       <dl>${rows.map(([name,n])=>'<div><dt>'+name+'</dt><dd>'+n+'</dd></div>').join('')}</dl>
@@ -121,17 +122,21 @@ export function menuLayer(root,game,profile,actions){
     const d=pad(),t=device==='touch',key=glyphs[device]
     const mark=(a,m,k)=>t?m:d?a:k
     const hold=mark('LS ↓','Pull back','S')
+    const desktop=(action)=>[...new Set([glyphs.mouse[action],glyphs.keys[action]])].join(' / ')
+    const bind=(action,label)=>mark(key[action],label,desktop(action))
     const step=mark('Left stick','Left pad','W A S D')
     const moves=[
-      [step,'On foot, move relative to the camera. Steer the chariot left or right. Push forward to surge.'],
-      [hold,'Focus from the chariot. The world slows while stamina lasts.'],
-      [mark(key.target,'Target','Q   /   Wheel'),d?'Press to switch targets. Flick the right stick toward the next enemy.':'Switch targets. Aiming at an enemy also selects them.'],
-      [mark(key.light,'Strike','J   /   Click'),'Fire or cut. Tap in rhythm to chain strikes. Pause briefly to change the next cut.'],
-      [mark(key.heavy,'Heavy','L   /   Middle click'),'Break a guard. Hold and release at the golden flash for a perfect shot.'],
-      [mark(key.guard,'Guard','K   /   Right click'),'Hold to guard. Press at the last instant to deflect a gold attack, then strike back.'],
-      [mark(key.dodge,'Dodge','Space'),'Evade red attacks. Move sideways to escape volleys and charging elephants.'],
-      [mark(key.burst,'Sun','U'),'Fill the sun with hits and deflections. Spend it to strike every foe nearby.'],
-      [mark(key.finish,'Finish','E'),'Finish a wounded enemy with a broken guard to recover health. Hold to lift a fallen weapon.'],
+      [step,'Move on foot or steer the chariot. Push forward to surge.'+(d||t?'':' Hold Shift to run or Alt to walk.')],
+      [bind('light','Shoot / Strike'),'Strike on foot. On the chariot, tap to shoot or hold to draw and pierce shields.'],
+      [bind('guard','Deflect / Guard'),'Tap just before a gold attack to deflect it. Hold to guard or raise the wheel.'],
+      [bind('dodge','Dodge'),'Dodge red attacks.'+(d||t?' Hold to run on foot.':'')],
+      [bind('heavy','Heavy'),'Break a guard with a heavy strike. Watch your stamina.'],
+      [bind('finish','Finish'),'Finish a staggered foe or hold to lift a weapon. '+mark(key.light,'Strike','Left click or J')+' also finishes.'],
+      ...(t?[]:[[d?key.lock:'Middle click','Lock onto an enemy. Press again for automatic targeting.']]),
+      [bind('target','Target'),t?'Tap an enemy to select them.':d?'Flick the right stick to switch targets.':'Switch targets. Click an enemy to aim and attack.'],
+      [bind('spear','Throw'),'Throw a nearby planted spear at the selected foe.'],
+      [bind('burst','Sun'),'Use a full sun meter for Solar Arc. You can also hold '+mark(key.guard,'Guard','RMB')+' and tap '+mark(key.light,'Strike','LMB')+'.'],
+      [hold,'Slow time on the chariot while stamina lasts.'],
     ]
     const cards=moves.map(([k,m])=>`<div><dt>${k}</dt><dd>${m}</dd></div>`)
     return `<div class="page guide">${title('Art of combat','Controls')}
@@ -139,7 +144,7 @@ export function menuLayer(root,game,profile,actions){
   }
   function theatre(){
     const list=chapters.map(([id,ring,name,len])=>`<button type="button" class="choice chapter" data-do="chapter:${id}"><span>${name}<small>${ring} · ${len}</small></span></button>`)
-    return `<div class="page theatre">${title('Ten chapters · 6m 47s','Story theatre')}
+    return `<div class="page theatre">${title('Ten chapters · 6m 44s','Story theatre')}
       ${item('watch-all','Watch full story','Play all ten chapters in sequence')}
       <div class="chapters">${list.join('')}</div>
       ${item('home','Back')}</div>`
@@ -222,6 +227,10 @@ export function menuLayer(root,game,profile,actions){
       else if(screen==='pause')show('')
       else if(screen==='settings'||screen==='controls'||screen==='warning')show(last||home())
       else if(screen==='record'||screen==='theatre')show('title')
+      return
+    }
+    if(screen==='controls'&&(cmd==='next'||cmd==='prev')){
+      panel.scrollBy(0,panel.clientHeight*(cmd==='next'?.62:-.62))
       return
     }
     if(cmd==='next'||cmd==='prev'){move(focus+(cmd==='next'?1:-1));actions.tick();return}

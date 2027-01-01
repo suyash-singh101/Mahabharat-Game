@@ -158,7 +158,7 @@ export function dressWheels(vehicle,gi){
     const detail=new T.Mesh(cartWheel(),material)
     detail.name='Chakra • carved teak'
     detail.scale.x=Math.sign(wheel.position.x)
-    detail.frustumCulled=false
+    // Rigid stock follows its hub. Let each view test the wheel separately.
     detail.castShadow=detail.receiveShadow=true
     wheel.clear()
     wheel.add(detail)

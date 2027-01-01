@@ -1,3 +1,4 @@
+import {yieldTask} from './loading.mjs'
 import {orbitalShadows} from './socket.mjs'
 import {filaments} from './filaments.mjs'
 import {profile} from './tears.mjs'
@@ -6,7 +7,7 @@ const {pow}=Math
 
 // Locate the follicles on the sloping part of each mobile lid. Neighbouring
 // lashes tend to grow in small fans. Tips turn down when the lid closes.
-export function lashes(model,resources){
+export async function lashes(model,resources){
  orbitalShadows(model,resources)
  let old,face
  const eyes=[]
@@ -21,6 +22,7 @@ export function lashes(model,resources){
  let seed=81783
  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
  for(const eye of eyes)for(const top of [true,false]){
+  await yieldTask()
   const rows=profile(face,eye.position,top)
   if(rows.length<40)return
   const side=sign(eye.position.x),up=top?1:-1

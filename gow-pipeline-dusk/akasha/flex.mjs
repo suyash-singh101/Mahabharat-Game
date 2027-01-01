@@ -1,11 +1,10 @@
+import {gameBytes} from '../delivery/client.mjs'
 // Animation clips remain in the existing mixer. Only the seven rotation
 // channels change. All local axes, translations, durations and gait events
 // are untouched, including the first and last key of every loop.
 import {DefaultLoadingManager} from 'three'
 export async function loadFlex(){
- const res=await fetch(DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Flex.bin'))
- if(!res.ok)throw Error('Trunk rotations '+res.status)
- return new Float32Array(await res.arrayBuffer())
+ return new Float32Array(await gameBytes(DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Flex.bin')))
 }
 export function trunkKeys(clip){
  return Array.from({length:7},(_,j)=>clip.tracks.find(t=>t.name==='Trunk'+j+'.quaternion'))

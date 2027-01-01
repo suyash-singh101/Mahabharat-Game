@@ -1,3 +1,4 @@
+import {nearbySpear} from './spears.mjs'
 import {clamp} from './math.mjs'
 import {icon,sun} from './emblems.mjs'
 const {min,max,hypot}=Math
@@ -6,12 +7,13 @@ export function touchPanel(hud,game,flags,player){
  const plate=document.createElement('div')
  plate.className='touch'
  const button=(key,tag,mark)=>`<button type="button" data-press="${key}" aria-label="${tag}">${mark}<span>${tag}</span></button>`
- plate.innerHTML=`<div class="stick"><div></div><div></div><span>◆</span><i></i></div>
+ plate.innerHTML=`<div class="stick"><div></div><div></div><span aria-hidden="true"></span><i></i></div>
  <div class="thumb">
    ${button('light','Strike',icon('sword'))}
    ${button('guard','Guard',icon('guard'))}
    ${button('dodge','Dodge',icon('dodge'))}
    ${button('heavy','Heavy',icon('heavy'))}
+   ${button('spear','Throw',icon('spear'))}
    ${button('finish','Finish',icon('finish'))}
    ${button('target','Target',icon('target'))}
  </div>
@@ -67,9 +69,17 @@ export function touchPanel(hud,game,flags,player){
    if(prev!==s.weapon){
      prev=s.weapon
      light.querySelector('svg').outerHTML=icon(prev)
-     light.querySelector('span').textContent=s.mounted?'Shoot':'Strike'
+     const label=s.mounted?'Shoot':'Strike'
+     light.querySelector('span').textContent=label
+     light.setAttribute('aria-label',label)
+     const guard=select('guard'),defence=s.mounted?'Deflect':s.scene.wardOnly?'Block':'Guard'
+     guard.querySelector('span').textContent=defence
+     guard.setAttribute('aria-label',defence)
    }
-   burst.hidden=s.charge<100
+   light.hidden=select('target').hidden=!!s.scene.wardOnly
+   select('heavy').hidden=s.mounted||!!s.scene.wardOnly
+   burst.hidden=s.mounted||s.scene.wardOnly||s.charge<100
+   select('spear').hidden=!!s.clearAt||!!s.action||!nearbySpear(s)
    finish.hidden=!s.canFinish||s.mounted
  }
  return {update,clear}

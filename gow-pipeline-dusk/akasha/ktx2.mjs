@@ -2,6 +2,7 @@
 // Uses local Three.js Basis transcoder assets routed through DefaultLoadingManager so
 // Vite dev, dist/, and portable file:// bundles work identically with 0 network calls.
 import * as T from 'three'
+import {gameKTX,withLocalFiles} from '../delivery/client.mjs'
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 
 const KTX2_URLS = new Set([
@@ -27,6 +28,20 @@ export const BASIS_TRANSCODER_URLS = [
 ]
 
 let ktx2Loader = null
+const prepared=new WeakMap()
+function prepareBasis(loader){
+  if(!prepared.has(loader)){
+    prepared.set(loader,withLocalFiles(BASIS_TRANSCODER_URLS,async urls=>{
+      if(urls===BASIS_TRANSCODER_URLS)return
+      const local=new Map(BASIS_TRANSCODER_URLS.map((path,i)=>[path,urls[i]]))
+      const manager=loader.manager
+      loader.manager=new T.LoadingManager().setURLModifier(path=>local.get(path)??path)
+      try{await loader.init()}
+      finally{loader.manager=manager}
+    }))
+  }
+  return prepared.get(loader)
+}
 let ktx2Supported = false
 let lastRenderer = null
 const pngLoader = new T.TextureLoader()
@@ -40,6 +55,7 @@ function ensureLoader() {
   ktx2Loader.detectSupport(lastRenderer)
   const cfg = ktx2Loader.workerConfig || {}
   ktx2Supported = Boolean(cfg.bptcSupported || cfg.astcSupported || cfg.dxtSupported || cfg.etc2Supported)
+  if(ktx2Supported)prepareBasis(ktx2Loader).catch(()=>{})
   return ktx2Supported ? ktx2Loader : null
 }
 
@@ -74,7 +90,7 @@ export function loadGpuTexture(url, configure = null) {
     let tex
     if (loader) {
       try {
-        tex = await loader.loadAsync(targetUrl)
+        tex = await gameKTX(loader, targetUrl,prepareBasis(loader))
       } catch (err) {
         console.warn('KTX2 fallback to PNG for', url, err?.message || err)
         tex = await pngLoader.loadAsync(url)

@@ -37,7 +37,7 @@ function fit(bone,start,end){
  const world=(a,b,c)=>origin.clone().addScaledVector(x,a).addScaledVector(y,b).addScaledVector(z,c).toArray()
  return {joint:start,parent:end,world,length:origin.distanceTo(tip)}
 }
-export function harness(group,index,bone,material){
+export function* harnessSteps(group,index,bone,material){
  const layers=['joPelvis1','JOBack1','JOBack2','JOBack3','JoHead1']
  const limbs=['UpperArm','LowerArm','Wrist','UpperLeg','LowerLeg','Ankle']
  for(const side of ['Left','Right'])for(const part of limbs)layers.push('JO'+side+part+'1')
@@ -47,9 +47,11 @@ export function harness(group,index,bone,material){
  const body={material,bindMatrix:new T.Matrix4(),skeleton}
  const g=new Forge(body),kit=palette(index)
  cuirass(g,kit)
+ yield
  leaves(g,kit,pegs.frames)
  girdle(g,kit)
  for(const sign of [-1,1]){
+   yield
    const name=j=>'JO'+(sign>0?'Left':'Right')+j+'1'
    const sleeve=fit(bone,name('UpperArm'),name('LowerArm'))
    const fore=fit(bone,name('LowerArm'),name('Wrist'))
@@ -57,7 +59,9 @@ export function harness(group,index,bone,material){
    greaves(g,sign,kit,fit(bone,name('LowerLeg'),name('Ankle')),cups.bones[sign>0?1:0].name)
    flank(g,sign,kit,fit(bone,name('UpperLeg'),name('LowerLeg')))
  }
+ yield
  g.attach(group,body,'Vanguard • fitted armour').set(false,false)
+ yield
  const drape=antariya(group,bone,material,kit)
  function plates(){cups.tick();pegs.tick()}
  function wear(t,soil){plates();drape(t,soil)}

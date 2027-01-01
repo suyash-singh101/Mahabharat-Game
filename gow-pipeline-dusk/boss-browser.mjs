@@ -44,7 +44,7 @@ await test(async(page,browser)=>{
   await wait(()=>__GOW__.boss().total===1)
   await page.keyboard.press('j')
   await wait(()=>__GOW__.boss().total===2)
-  await page.mouse.click(512,342,{button:'right'})
+  await page.keyboard.press('ControlLeft')
   await wait(()=>__GOW__.boss().broken)
   result.ram=await state()
   assert.equal(result.ram.best,3)

@@ -1,3 +1,4 @@
+import {buildSteps,finishSteps} from './loading.mjs'
 // Lateral globes, mobile lids and flaring nostrils for the horse. The
 // first three axes are in millimetres in the neutral pose. The outermost
 // loops are a watertight continuation of the coat on each individual side.
@@ -159,7 +160,10 @@ function nostril(f,body,s,l){
  }
 }
 
-export function equineFace(body){
+// Offline rig tools consume the same steps synchronously.
+export const equineFace=body=>finishSteps(faceSteps(body))
+export const buildEquineFace=body=>buildSteps(faceSteps(body))
+function* faceSteps(body){
  const {skeleton,bindMatrix}=body
  const bones=skeleton.bones.slice(),binds=skeleton.boneInverses.slice()
  const head=skeleton.getBoneByName('Head'),inv=binds[bones.indexOf(head)]
@@ -175,14 +179,15 @@ export function equineFace(body){
  const areas=[]
  for(const s of [-1,1]){
   const eye=locus(body,s,false),nose=locus(body,s,true)
-  const upper=joint('Upper'+name(s),eye.centre),lower=joint('Lower'+name(s),eye.centre)
-  const ala=joint('Naris'+name(s),nose.centre)
+  joint('Upper'+name(s),eye.centre);joint('Lower'+name(s),eye.centre)
+  joint('Naris'+name(s),nose.centre)
   const ear=joint('Pinna'+name(s),V(s*81,2141,-865))
-  areas.push({s,eye,nose,upper,lower,ala,ear,rest:upper.quaternion.clone()})
+  areas.push({s,eye,nose,ear})
  }
  body.bind(new T.Skeleton(bones,binds),bindMatrix)
  const f=new Forge(body)
  for(const {eye,nose,s} of areas){
+   yield
    carveEye(f,body,s,eye)
    nostril(f,body,s,nose)
  }
@@ -191,8 +196,11 @@ export function equineFace(body){
  const gBody=body.geometry
  gBody.setAttribute('equineMark',new T.BufferAttribute(gBody.userData.hoofMark??new Float32Array(gBody.attributes.position.count*4),4))
  delete gBody.userData.hoofMark
+ yield
  lips(f,body)
+ yield
  auricles(f,body,areas)
+ yield
  const group=body.parent
  f.attach(group,body,'Ashva • eyelids and muzzle')
  const mesh=group.children.at(-1),g=mesh.geometry
@@ -202,17 +210,28 @@ export function equineFace(body){
  g.setAttribute('equineMark',g.getAttribute('finishFrame'))
  g.deleteAttribute('finishFrame');g.deleteAttribute('finishPaint');g.deleteAttribute('color')
 
+ return expressions(mesh,areas.map(({s,eye})=>({s,u:eye.u})))
+}
+
+// Keep just the two measured axes, not the surface search tables. Each
+// horse needs its own lids, ear pose, breath and mutable bone handles.
+function expressions(mesh,axes){
+ const areas=axes.map(({s,u})=>{
+   const joint=part=>mesh.skeleton.getBoneByName(part+name(s))
+   const upper=joint('Upper')
+   return {s,u,upper,lower:joint('Lower'),ala:joint('Naris'),ear:joint('Pinna'),rest:upper.quaternion.clone()}
+ })
  const q=new T.Quaternion()
  const ears=listen()
- return {mesh,animate:(time,cycle,index,pose)=>{
+ return {mesh,bind:other=>expressions(other,axes),animate:(time,cycle,index,pose)=>{
    for(const area of areas)ears(area,pose,time,index)
    const t=(time+index*1.456+.088*sin(2.4*time)+50)%4.67
    const close=step(2.556,2.687,t)*(1-step(2.74,2.92,t))
    const watch=.037+.035*sin(cycle*TAU+.61)
    const blink=lerp(watch,1,close)
-   for(const {eye,upper,lower,rest,ala} of areas){
-     upper.quaternion.copy(rest).multiply(q.setFromAxisAngle(eye.u,.542*blink))
-     lower.quaternion.copy(rest).multiply(q.setFromAxisAngle(eye.u,-.38*blink))
+   for(const {u,upper,lower,rest,ala} of areas){
+     upper.quaternion.copy(rest).multiply(q.setFromAxisAngle(u,.542*blink))
+     lower.quaternion.copy(rest).multiply(q.setFromAxisAngle(u,-.38*blink))
      const breath=sin(TAU*cycle+.536)
      ala.scale.set(1+.118*breath,1+.064*breath,1+.141*breath)
    }

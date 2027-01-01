@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {buildSteps,finishSteps} from '../akasha/loading.mjs'
 import {vec,quat} from '../native-rig/anatomy.mjs'
 import {ensign} from './banners.mjs'
 import {chariotBreak} from './wreck.mjs'
@@ -25,7 +26,9 @@ const q=()=>quat()
 
 // The same broken standard and the same spear point remain in the
 // moving camera's field before, during and after a timed exchange.
-export function roadScenes(cast){
+export const roadScenes=cast=>finishSteps(prepare(cast))
+export const prepareRoadScenes=cast=>buildSteps(prepare(cast))
+function* prepare(cast){
  const {world,hero,unit,guards,material,archers,elephants}=cast
  const {stage,cars,prince,soil,feet}=world
  const root=new T.Group()
@@ -40,10 +43,13 @@ export function roadScenes(cast){
  const flanks=skirmish(cast,seats,targets,elephant)
  const field=battlefieldHazards(cast,targets,elephant)
  const bull=bullEncounter(cast,targets,seats,elephant,arrowCue,at)
+ yield
  const board=boarding(cast,targets)
  const debris=fragments(cast),wreck=chariotBreak(cast,debris)
+ yield
  const cart=brokenAxle(cast,targets,debris)
  const loss=weaponLoss(cast),last=lastStand(cast)
+ yield
  const roles=lineage(cast)
  let tag='',start=0
  const once=new Set()

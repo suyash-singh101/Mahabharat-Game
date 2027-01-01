@@ -1,7 +1,8 @@
 // Unified facial animation, XPBD tissue solver, anatomical eyelid/brow/oral
 // deformation, skin/cornea shaders, Hindi phonetic lip sync, and approved
 // boarding kick/bow-grip corrections for the live Chakravyuha campaign.
-import {Vector3} from 'three'
+import {Frustum,Matrix4,Sphere,Vector3} from 'three'
+import {portraitBuffers} from './portrait-buffers.mjs'
 import {loadCuticle} from '../work/face-lab/runtime/dermis.mjs'
 import {loadStroma,weave} from '../work/face-lab/runtime/stroma.mjs'
 import {loadVolume} from '../work/face-lab/runtime/volume/index.mjs'
@@ -44,8 +45,11 @@ export function preloadFaceAssets(){
     })
 }
 
-const closeScenes=new Set(['charge','boarding','disarm','splinter','duel','fall'])
 export function attachFacialSystem(world,cast,flags){
+  // Fallen guards can be beside the camera but entirely below the frame.
+  // Keep a generous head-sized margin and retain off-camera detail when
+  // the reflected view is active.
+  const view=new Frustum(),clip=new Matrix4(),headBounds=new Sphere(new Vector3(),.38)
   const faces=attachFaces(cast,{
     level:flags.quality==='fast'?null:'live',
     fitLids:true,
@@ -53,6 +57,11 @@ export function attachFacialSystem(world,cast,flags){
     subject:'hero',
     acting:false,
     camera:world.camera,
+    inView(point){
+      if(flags.quality!=='balanced')return true
+      headBounds.center.copy(point)
+      return view.intersectsSphere(headBounds)
+    },
     simulation:{
       takes:bakedTakes,
       ...(flags.quality==='balanced'?{hz:60,sweeps:1,cheek:{cadence:3}}:{}),
@@ -60,12 +69,17 @@ export function attachFacialSystem(world,cast,flags){
   })
   const boarding=correction(cast)
   const hostAfterPose=world.afterPose
+  world.portraitBuffers=portraitBuffers(faces.actors)
   const hero=faces.actors[0],toCam=new Vector3(),headFwd=new Vector3()
   let frameEvents=[],xpbdActive=flags.quality!=='fast'
 
   function resolveLevel(state){
     if(flags.quality==='fast'){xpbdActive=false;return null}
-    if(state.mode==='title'||state.clinch||state.scene?.kind==='scene'||closeScenes.has(state.id)){
+    // The opening take goes from a portrait to a rear chase, then
+    // back to a close profile. Keep playing the take through both cuts,
+    // but use the ordinary gameplay visibility test on the chase.
+    const charge=state.id==='charge'
+    if(state.mode==='title'||state.clinch||flags.quality==='ultra'||!charge&&bakedTakeIds.includes(state.id)){
       xpbdActive=true;return 'live'
     }
     const cam=world.camera,head=hero.position()
@@ -75,9 +89,14 @@ export function attachFacialSystem(world,cast,flags){
     headFwd.set(0,0,1).transformDirection(hero.socket.matrixWorld).normalize()
     const facing=headFwd.dot(toCam)
     // Hysteresis prevents rapid toggling when orbiting near the threshold.
-    if(xpbdActive){
-      if(dist>4.4||facing<-.32)xpbdActive=false
-    }else if(dist<3.8&&facing>-.15){
+    // A rear view in the last duel still needs body animation, but
+    // the eyelid and cheek solve is only visible in a close reverse shot.
+    const pixels=.22*world.size.y*Math.abs(cam.projectionMatrix.elements[5])/(2*Math.max(.01,dist))
+    if(charge&&!view.intersectsSphere(headBounds.set(head,.38))){
+      xpbdActive=false
+    }else if(xpbdActive){
+      if(pixels<84||facing<-.23)xpbdActive=false
+    }else if(pixels>105&&facing>-.08){
       xpbdActive=true
     }
     return xpbdActive?'live':null
@@ -85,11 +104,17 @@ export function attachFacialSystem(world,cast,flags){
 
   world.afterPose=state=>{
     boarding.source(()=>{
+      if(flags.quality==='balanced'){
+        const c=world.camera
+        view.setFromProjectionMatrix(clip.multiplyMatrices(c.projectionMatrix,c.matrixWorldInverse))
+      }
       const nextLevel=resolveLevel(state)
+      // A nearby driver or guard can face the lens while the hero has
+      // his back to it. Retain the original close-up pass on that actor.
+      faces.closeCast=state.id==='charge'&&flags.quality==='balanced'
       faces.level=nextLevel
-      const closeShot=state.mode==='title'||!!state.clinch||state.scene?.kind==='scene'||closeScenes.has(state.id)
-      faces.fitLids=flags.quality!=='fast'&&(!!nextLevel||closeShot)
-      faces.cpuDeform=flags.quality!=='fast'&&(!!nextLevel||closeShot)
+      faces.simulation.trackHidden=flags.quality==='balanced'&&!nextLevel
+      faces.fitLids=faces.cpuDeform=!!nextLevel
       faces.mixOnce(s=>hostAfterPose?.(s),state)
       faces.update(state,frameEvents)
     })
@@ -134,7 +159,8 @@ export function attachFacialSystem(world,cast,flags){
   function dispose(){
     boarding.dispose()
     faces.dispose()
+    world.portraitBuffers=null
     world.afterPose=hostAfterPose
   }
-  return {faces,boarding,syncQuality,prepare,applyBoarding,restoreBoarding,onContextRestored,reset,dispose}
+  return {faces,boarding,syncQuality,prepare,prewarm:faces.prewarm,applyBoarding,restoreBoarding,onContextRestored,reset,dispose}
 }

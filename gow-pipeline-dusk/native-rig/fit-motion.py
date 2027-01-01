@@ -122,6 +122,9 @@ write_clips('blade-motion.mjs','bladeMotion',[
     (164,0,15,transfer)
 ])
 write_clips('journey-motion.mjs','journeyMotion',[
+    # Two-hand windows for the gada. Keep the flurry's second chop,
+    # haymaker cleave and rising heavy. Foot travel is fitted in heavy.mjs.
+    (17,38,65,native),(47,13,35,native),(506,17,34,native),
     (130,15,26,transfer),(131,0,60,transfer),(132,0,28,transfer),(136,0,64,transfer),
     (197,22,68,transfer),(198,19,49,transfer),(201,7,49,transfer),
     (72,0,57,native),(93,0,34,native),(94,0,82,native),(95,0,30,native),

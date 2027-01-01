@@ -87,6 +87,9 @@ export function brokenAxle(cast,targets,debris){
   root.add(cart)
   const wheel=cart.getObjectByName('Wheel_L')
   wheel.removeFromParent();root.add(wheel)
+  // Cloning loses the distance callbacks installed on the racing cart.
+  // Restore them on the wreck and detached wheel before GPU warm-up.
+  stage.detail?.mount(root)
   const far=cart.getObjectByName('Wheel_R')
   const flag=ensign(cart,material)
   flag.base.position.set(.614,.762,-.656)
@@ -94,40 +97,56 @@ export function brokenAxle(cast,targets,debris){
   flag.base.scale.setScalar(.636)
   const rest=terrain(soil,axle)
   const weak=vec(),crown=vec(),head=vec()
-  let event=null,left=null,leap=-1,grounded=false
+  let event=null,left=null,leap=-1,grounded=false,course=null
   const f=archers[0]
   function reset(){
-    root.visible=false;grounded=false;event=left=null;leap=-1
+    root.visible=false;grounded=false;event=left=course=null;leap=-1
   }
   function chassis(s,broken){
     const cartAge=s.cart
     const t=broken?3.64:cartAge?.fallen!=null?s.time-cartAge.fallen:-2
     const knock=cartAge&&cartAge.damaged>0?s.time-cartAge.damaged:4
     const kick=sin(26*knock)*exp(-knock*9.1)
-    const sink=smooth(t,.047,.592)
-    const bounce=sin((t-.592)*16)*exp(-max(0,t-.592)*5.46)*sink*.119
-    const lean=.374*sink-bounce
-    const slide=1.176*(1-exp(-max(0,t)*2.91))
+    // The axle gives at once. The car falls onto the bare hub, rocks back
+    // off the ground twice, and slews round the wheel that is left.
+    const falling=clamp((t-.015)/.235),sink=falling*falling
+    const settle=max(0,t-.25)
+    const bounce=t>.25?.17*Math.abs(sin(settle*9.6))*exp(-settle*4.3):0
+    const lean=.452*sink-1.05*bounce
+    const slide=1.05*(1-exp(-max(0,t)*4.6))
     cart.position.copy(rest).addScaledVector(axisX,slide+.127*kick).addScaledVector(axisZ,.716*slide)
-    cart.position.y=soil(cart.position.x,cart.position.z)-.283*sink+bounce*.64
-    cart.rotation.set(-.076*sink-.046*kick,yaw+.231*slide,lean-.124*kick,'YXZ')
+    cart.position.y=soil(cart.position.x,cart.position.z)-.318*sink+bounce*.58
+    cart.rotation.set(-.105*sink-.046*kick+.31*bounce,yaw+.36*slide,lean-.124*kick,'YXZ')
     far.rotation.x=slide*1.796
-    flag.crown.rotation.z=-.956*smooth(t,.15,.81)+.29*kick
+    // The mast snaps on the first landing. Its top falls freely and swings
+    // from the splintered joint before it comes to rest.
+    const loose=max(0,t-.24)
+    const swing=loose<.62?2.18*(loose/.62)**2:2.18-.42*sin((loose-.62)*7.4)*exp(-(loose-.62)*2.6)
+    flag.crown.rotation.z=swing+(t<.24?.29*kick:0)
     flag.wave(broken?0:s.time,kick,sink)
     if(t<0){
+      course=null
       wheel.position.copy(cart.localToWorld(vec(-axle.hub,axle.height,0)))
       wheel.quaternion.copy(cart.quaternion)
     }else{
+      // Knocked off its pin, the wheel leaves fast, comes down hard on the
+      // rim twice, then loses its spin and wobbles flat.
+      // It leaves on the side away from him and never drifts across him.
+      if(!course){
+        const x=s.hero.x-axle.x,z=s.hero.z-axle.z
+        course={z:x*axisZ.x+z*axisZ.z<0?1:-1,x:x*axisX.x+z*axisX.z<0?.06:.75}
+      }
       const time=max(0,t)
-      const fall=smooth(time,.221,1.331)
-      const tilt=-1.534*fall-.314*sin(PI*smooth(time,0,.472))
-      const roll=(1-exp(-1.964*time))*2.74
-      const drift=.383*sin(time*6.21)*(1-fall)
-      wheel.position.copy(rest).addScaledVector(axisX,-axle.hub-.54*fall+drift).addScaledVector(axisZ,-roll)
+      const fall=clamp((time-.78)/.62)**2
+      const ring=time>1.4?.13*Math.abs(sin((time-1.4)*13))*exp(-(time-1.4)*4.4):0
+      const tilt=-1.534*fall+ring-.23*sin(PI*clamp(time/.52))-.11*sin(time*9.3)*(1-fall)*smooth(time,.3,.7)
+      const roll=(1-exp(-1.55*time))*4.35
+      wheel.position.copy(rest).addScaledVector(axisX,-axle.hub-course.x*(1-exp(-2.4*time))).addScaledVector(axisZ,course.z*roll)
       const floor=soil(wheel.position.x,wheel.position.z)
-      const arc=.54*sin(PI*clamp(time/.664))+.19*sin(PI*clamp((time-.664)/.456))
+      const hop=(a,b,h)=>time>a&&time<b?h*4*(time-a)*(b-time)/(b-a)**2:0
+      const arc=hop(0,.56,.42)+hop(.56,.86,.12)
       wheel.position.y=floor+.112*fall+axle.tyre*cos(tilt)+arc
-      wheel.rotation.set(roll/axle.tyre,yaw+.256*fall,tilt,'YZX')
+      wheel.rotation.set(-course.z*roll/axle.tyre*1.25,yaw+.256*fall,tilt,'YZX')
     }
     weak.copy(wheel.position)
     crown.copy(cart.localToWorld(vec(0,1.494,0)))
@@ -184,10 +203,11 @@ export function brokenAxle(cast,targets,debris){
         fx.flare('slam',weak,axis(s.hero.yaw),1.427)
       }
     }
-    if(!grounded&&s.cart.fallen!=null&&s.time-s.cart.fallen>.553){
+    if(!grounded&&s.cart.fallen!=null&&s.time-s.cart.fallen>.245){
       grounded=true
       const at=cart.localToWorld(vec(-.579,.67,.19))
-      fx.flare('slam',at,axis(yaw),1.12)
+      fx.flare('slam',at,axis(yaw),1.55)
+      debris.burst('deck',s.age,at,axis(yaw+PI*.5),'teak',1.34,64)
     }
   }
   reset()

@@ -1,3 +1,4 @@
+import {yieldTask} from './loading.mjs'
 // Convert the painted hair ribbons to smooth root-to-tip guides. A UV
 // derivative measured per pixel changes discontinuously on each triangle.
 // Explicit tangents keep the two anisotropic highlights continuous at seams.
@@ -76,10 +77,13 @@ function looseHair(source,bridge,resources){
     const {point:cur,id}=points[r],f=r/(points.length-1),idx=out.length/3
     flow.copy((points[r+1]??points[r]).point).sub((points[r-1]??points[r]).point).normalize()
     for(const sign of [-1,1]){
-     out.push(...cur.toArray())
-     directions.push(...flow.toArray())
+     out.push(cur.x,cur.y,cur.z)
+     directions.push(flow.x,flow.y,flow.z)
      bands.push(sign*w*(1-.91*f*f),f,phase)
-     morph.forEach((a,k)=>a.push(...tmp.fromBufferAttribute(g.morphAttributes.position[k],id).toArray()))
+     for(let k=0;k<morph.length;k++){
+       tmp.fromBufferAttribute(g.morphAttributes.position[k],id)
+       morph[k].push(tmp.x,tmp.y,tmp.z)
+     }
     }
     if(r)tri.push(idx-2,idx-1,idx,idx,idx-1,idx+1)
    }
@@ -137,7 +141,7 @@ function looseHair(source,bridge,resources){
  resources.remember(material);source.parent.add(hair)
 }
 
-export function groomPortrait(model,bridge,resources){
+export async function groomPortrait(model,bridge,resources){
  const wisps=[],locks=[]
  let crown,brows,face
  model.traverse(o=>{
@@ -147,15 +151,21 @@ export function groomPortrait(model,bridge,resources){
   if(o.userData.portraitPiece==='wisps')wisps.push(o)
   if(o.userData.portraitPiece!=='waves')return
   locks.push(o)
+ })
+ for(const o of locks){
+  await yieldTask()
   taper(o.geometry)
-  condition(o.geometry)
+  await condition(o.geometry)
   groom(o.geometry)
   if(!crown||crown.geometry.attributes.position.count<o.geometry.attributes.position.count)crown=o
- })
- for(const o of wisps){condition(o.geometry);separateHair(o,resources)}
+ }
+ for(const o of wisps){await condition(o.geometry);separateHair(o,resources)}
+ await yieldTask()
  if(brows&&face)browGroom(brows,resources,face)
  if(crown){
+   await yieldTask()
    looseHair(crown,bridge,resources)
-   fineHair(locks,crown,bridge,resources)
+   await yieldTask()
+   await fineHair(locks,crown,bridge,resources)
  }
 }

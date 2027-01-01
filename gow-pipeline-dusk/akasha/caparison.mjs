@@ -1,3 +1,4 @@
+import {buildSteps,finishSteps} from './loading.mjs'
 import {pillion} from './pillion.mjs'
 import {nails} from './pads.mjs'
 import {bridle} from './bridle.mjs'
@@ -16,7 +17,9 @@ const path=(n,f)=>Array.from({length:n+1},(_,i)=>f(i/n))
 
 // The armour follows the brow profile measured in the sculpt's bind pose.
 // The rigid pieces share the skull, the tower and its canopy the thorax.
-export function armour(bull,variant,tower,full=true){
+export const armour=(...args)=>finishSteps(armourSteps(...args))
+export const buildArmour=(...args)=>buildSteps(armourSteps(...args))
+function* armourSteps(bull,variant,tower,full=true){
  const g=new Forge(bull)
  const trim=variant?m.garnet:m.blue
  const surface=[
@@ -56,15 +59,20 @@ export function armour(bull,variant,tower,full=true){
  g.bead(at(0,0,49),79,77,50,trim,14)
  g.bead(at(0,0,92),31,34,27,m.gold,10)
  for(const s of [-1,1]){
+  yield
   elephantEye(g,bull,s,full)
   carve(g,s,variant,full)
   bridle(g,s,full)
  }
+ yield
  pillion(g,variant,full)
  nails(g,bull,full)
  const profile=proboscis(g,variant,full)
+ yield
  jhool(g,variant,full)
+ yield
  litter(g,variant,tower,full)
+ yield
  const material=gilt()
  const parts=g.attach(bull.parent,{skeleton:bull.skeleton,bindMatrix:bull.bindMatrix,material},'Chased caparison')
  parts.set(false,false)

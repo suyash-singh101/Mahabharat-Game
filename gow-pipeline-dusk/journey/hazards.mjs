@@ -10,9 +10,12 @@ const {sin,cos,abs,hypot,PI}=Math
 // fixed at the warning so stepping out of the way really does work.
 export const tuskReach=2.138
 export const herdSpeed=9.54
-export const archerPosts=[{x:6.877,z:-6.15},{x:-5.476,z:-7.331}]
-export const rimPosts=[{x:-7.388,z:-5.176},{x:2.811,z:-8.126}]
-export const flankPosts=[{x:6.89,z:3.431},{x:-5.842,z:-4.98}]
+// These archers fire from the second line and cannot be targeted on
+// foot. Preserve the directions of their shots beyond melee distance.
+const westernPost={x:-11.234,z:-10.91}
+export const archerPosts=[{x:11.039,z:-11.248},{x:-9.437,z:-12.622}]
+export const rimPosts=[westernPost,{x:5.119,z:-14.8}]
+export const flankPosts=[{x:14.024,z:6.969},westernPost]
 export function stations(s){
   return s.cart?[s.cart]:s.id==='rain'?archerPosts:s.weapon==='wheel'?rimPosts:flankPosts
 }
@@ -76,8 +79,8 @@ export function forecast(ctx){
   const kind=s.scene.hazard
   if(!warningDue(s)||s.time<s.regroupUntil||s.men.some(p=>p.hp&&p.attack))return
   const bull=kind==='elephant',n=s.pressure++
-  const bolt=kind==='shots'||kind==='cart'||kind==='cross'&&n%3!==2
-  const wind=bull?2.124:bolt?1.357:1.809,shooter=s.cart?0:n%2
+  const bolt=!s.scene.wardOnly&&(kind==='shots'||kind==='cart'||kind==='cross'&&n%3!==2)
+  const wind=s.scene.wardOnly?1.36:bull?2.124:bolt?1.357:1.809,shooter=s.cart?0:n%2
   const h=s.hero,source=stations(s)[shooter]
   const yaw=bull?openLane(s,n):Math.atan2(h.x-source.x,h.z-source.z)
   const e={kind:bull?'elephant':bolt?'bolt':'rain',red:!bolt,wind,from:-1,shooter,
@@ -92,7 +95,7 @@ export function forecast(ctx){
     e.side=abs(side)>1.87?(side<0?1:-1):drift>0?1:-1
   }
   s.hazards.push(e)
-  s.nextDanger=s.time+(bull?6.12:kind==='cart'?2.765:kind==='cross'?3.612:4.439)/rules().pace
+  s.nextDanger=s.time+(s.scene.wardOnly?2.32:bull?6.12:kind==='cart'?2.765:kind==='cross'?3.612:4.439)/rules().pace
   emit('warning',{red:!bolt,kind:e.kind,i:shooter})
 }
 export function sweepField(ctx,resolve,overrun) {

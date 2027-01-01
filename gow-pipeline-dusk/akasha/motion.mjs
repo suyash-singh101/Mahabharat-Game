@@ -1,3 +1,5 @@
+import {yieldTask} from './loading.mjs'
+import {actorLayer} from './actor-layer.mjs'
 // Reproject the actual surface of articulated and deforming objects.
 // The full-screen velocity draw owns camera motion. This pass replaces it
 // only for fragments that produced the visible depth at the jittered sample.
@@ -7,6 +9,7 @@ import * as T from 'three'
 import {companySkin} from './retinue.mjs'
 import {flutter,standardWind,windTextures} from './flying-silk.mjs'
 import {freeHem,hemBend,clothClock} from './loom.mjs'
+import {fasciaShader,fasciaUniforms} from './fascia.mjs'
 
 const layer=8
 const vert=/* glsl */`
@@ -44,6 +47,10 @@ const vert=/* glsl */`
  #ifdef MOTION_SIM
   attribute vec3 priorPosition;
  #endif
+ #ifdef MOTION_FASCIA
+  ${fasciaShader}
+  uniform vec4 priorBend;
+ #endif
  #ifdef USE_SKINNING
   uniform highp sampler2D oldBones;
   mat4 joint(float bone){
@@ -61,6 +68,10 @@ const vert=/* glsl */`
  void main(){
   vec3 transformed=position;
   vec3 old=position;
+  #ifdef MOTION_FASCIA
+   transformed+=flexDelta(uBend,0,uPositionUnit);
+   old+=flexDelta(priorBend,0,uPositionUnit);
+  #endif
   #ifdef MOTION_RETINUE
    transformed=rankPosition(rankMatrix(now.x),now.x);
    #ifdef ADVANCE
@@ -152,23 +163,27 @@ function tracks(stage){
   if(o.isMesh&&o.layers.isEnabled(0)&&o.material?.isMaterial&&o.material.depthWrite&&!o.material.transparent)
     meshes.add(o)
  }
- for(const actor of [stage.nativeHero.root,stage.hero.root,stage.silk.mesh,...(stage.hem?.meshes??[]),
+ for(const actor of [stage.nativeHero.root,stage.hero?.root,stage.silk.mesh,...(stage.hem?.meshes??[]),
    ...stage.root.children.filter(o=>o.name==='Ratha • the chariot road'),
    ...stage.fight.unit.map(f=>f.group),
    ...stage.fight.foes.map(f=>f.group),...stage.root.children.filter(o=>o.name.startsWith('Vanguard •'))]){
   actor?.traverse(include)
  }
  stage.root.traverse(o=>{
-  if(/^MAT_Banner_/i.test(o.material?.name)||o.name==='Reed arrow'||o.name==='Shattered sun dhal'||o.userData.regiment||o.userData.closeRanks||o.geometry?.attributes.aFlight)include(o)
+  if(/^MAT_Banner_/i.test(o.material?.name)||o.name==='Reed arrow'||o.name==='Throwing spear'||o.name==='Shattered sun dhal'||o.userData.regiment||o.userData.closeRanks||o.geometry?.attributes.aFlight)include(o)
  })
  return meshes
 }
 export function motion(scene,stage,drawField){
+ const velocityScene=actorLayer(scene,layer)
  const textures=new Map(),dynamic=new Map(),pingPong=new Set(),rows=[]
  const activeSkeletons=new Set(),activeDynamic=new Set(),activePingPong=new Set()
  const shared={fineEdges:{value:false},tDepth:{value:null},now:{value:new T.Vector2()},then:{value:new T.Vector2()},jitter:{value:new T.Vector2()}}
  const before=new T.Matrix4(),last=new T.Matrix4()
- for(const o of tracks(stage)){
+ const tracked=new WeakSet()
+ function register(o){
+  if(tracked.has(o))return
+  tracked.add(o)
   const g=o.geometry,weights=o.morphTargetInfluences
   const m=o.material
   const defines={}
@@ -190,7 +205,12 @@ export function motion(scene,stage,drawField){
   if(g.attributes.aFlight)defines.MOTION_SHAFT=1
   if(freeHem(m.name))defines.MOTION_HEM=1
   if(/^MAT_Banner_/i.test(m.name)){defines.MOTION_STANDARD=1;Object.assign(u,windTextures)}
-  if(g.attributes.position.usage===T.DynamicDrawUsage){
+  const flex=fasciaUniforms.get(g)
+  if(flex){
+   defines.MOTION_FASCIA=1
+   Object.assign(u,flex)
+   u.priorBend={value:new T.Vector4(0,0,0,0)}
+  }else if(g.attributes.position.usage===T.DynamicDrawUsage){
    if(g.userData.pingPongPos){
     if(!pingPong.has(g)){
      g.setAttribute('priorPosition',g.attributes.position)
@@ -213,13 +233,14 @@ export function motion(scene,stage,drawField){
     depthWrite:false,toneMapped:false,blending:T.NoBlending})
   rows.push({o,u,mat,crowd:Boolean(o.userData.regiment||o.userData.closeRanks),liteSkip:heavyHair||heavyFace,active:false,shown:false})
  }
+ for(const o of tracks(stage))register(o)
  let count=0,triangles=0
  function draw(renderer,camera,raster,currentVP,depth,time,reset,coverage=false,toggles={}){
   shared.fineEdges.value=coverage
   const allowCrowd=toggles?.motionCrowd!==false
   const lite=Boolean(toggles?.motionLite)
   const original=camera.layers.mask,shadow=renderer.shadowMap.enabled
-  const auto=renderer.autoClear,sky=scene.background
+  const auto=renderer.autoClear
   const now=shared.now.value.set(time,clothClock.value)
   shared.tDepth.value=depth
   before.copy(camera.projectionMatrix)
@@ -242,13 +263,12 @@ export function motion(scene,stage,drawField){
     o.layers.enable(layer)
    }
    if(!reset){
-    scene.background=null
     renderer.autoClear=false;renderer.shadowMap.enabled=false
     camera.layers.set(layer)
     camera.projectionMatrix.copy(raster)
     // Skip expensive instanced army/grass/terrain frustum culling when crowd motion is disabled.
-    if(allowCrowd)drawField(renderer,camera,{},true)
-    else renderer.render(scene,camera)
+    if(allowCrowd)drawField(renderer,camera,{},true,velocityScene.full)
+    else renderer.render(velocityScene.select(rows,renderer),camera)
     count=renderer.info.render.calls;triangles=renderer.info.render.triangles
    }
   }finally{
@@ -256,7 +276,6 @@ export function motion(scene,stage,drawField){
     row.o.material=row.source;row.source=null
     row.o.layers.disable(layer)
    }
-   scene.background=sky
    renderer.shadowMap.enabled=shadow
    renderer.autoClear=auto
    camera.layers.mask=original
@@ -278,6 +297,7 @@ export function motion(scene,stage,drawField){
    if(pingPong.has(g))activePingPong.add(g)
    else if(dynamic.has(g))activeDynamic.add(g)
    u.lastClip.value.copy(last)
+   if(u.priorBend)u.priorBend.value.copy(u.uBend.value)
    if(u.oldWeights){
     u.oldWeights.value.set(o.morphTargetInfluences)
     if(!o.geometry.morphTargetsRelative)u.oldScale.value=1-o.morphTargetInfluences.reduce((a,b)=>a+b,0)
@@ -314,30 +334,38 @@ export function motion(scene,stage,drawField){
   }
   for(const row of rows)row.active=row.shown
  }
- function prewarm(renderer,camera){
-  const original=camera.layers.mask
-  const savedVis=[]
-  const seen=new Set()
-  try{
-   for(const row of rows){
-    const {o}=row
-    if(!o.material.visible||!o.layers.isEnabled(0))continue
-    for(let p=o;p;p=p.parent){
-     if(!p.visible&&!seen.has(p)){seen.add(p);savedVis.push(p);p.visible=true}
-    }
-    row.source=o.material;o.material=row.mat
-    o.layers.enable(layer)
+ async function prewarm(renderer,camera){
+  for(const o of tracks(stage))register(o)
+  // compile() traverses invisible meshes and ignores the camera's layer
+  // when collecting materials. Walking the field here would compile every
+  // tree and costume for a lightless pass they can never participate in.
+  const batch=new T.Scene(),programs=[]
+  const original=camera.layers.mask,shadow=renderer.shadowMap.enabled
+  function submit(){
+   try{
+    camera.layers.set(layer)
+    renderer.shadowMap.enabled=false
+    programs.push(renderer.compileAsync(batch,camera,velocityScene.full))
+   }finally{
+    renderer.shadowMap.enabled=shadow
+    camera.layers.mask=original
+    batch.children.length=0
    }
-   camera.layers.set(layer)
-   renderer.compile(scene,camera)
-  }finally{
-   for(const row of rows)if(row.source){
-    row.o.material=row.source;row.source=null
-    row.o.layers.disable(layer)
-   }
-   for(const p of savedVis)p.visible=false
-   camera.layers.mask=original
   }
+  for(const {o,mat} of rows){
+   if(!o.material.visible||!o.layers.isEnabled(0))continue
+   // Retain the real morph, skin and instancing flags without reparenting
+   // an actor or leaving its material swapped across a paint.
+   // Some portrait meshes expose material through a closure-backed
+   // setter. Define an own value so the live face is never written.
+   batch.children.push(Object.create(o,{children:{value:[]},material:{value:mat}}))
+   if(batch.children.length===48){
+    submit()
+    await yieldTask()
+   }
+  }
+  if(batch.children.length)submit()
+  await Promise.all(programs)
  }
  return {draw,prewarm,stats(){return {draws:count,triangles,bodies:textures.size,deform:dynamic.size+pingPong.size}},dispose(){
   for(const {mat} of rows)mat.dispose()

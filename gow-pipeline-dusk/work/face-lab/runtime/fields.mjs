@@ -1,7 +1,10 @@
+import {buildSteps,finishSteps} from '../../../akasha/loading.mjs'
 // Bake the additive fields once against the live, fitted geometry. Offset
 // buffers belong to this instance. The source geometry, rig and authored shape
 // deltas remain shared and read-only. Shadows see the same deformed positions.
 import {BufferAttribute,BufferGeometry,DataTexture,DynamicDrawUsage,FloatType,RGBAFormat} from 'three'
+import {skinKernel} from './skin-kernel.mjs'
+import {skinUploads} from './volume/upload.mjs'
 import {positions} from './filament-data.mjs'
 import {dentition} from './dentition.mjs'
 import {pads,contactSolve} from './contact.mjs'
@@ -12,16 +15,42 @@ import {clamp} from './math.mjs'
 const {abs,sqrt,sign}=Math
 const cache=new WeakMap()
 const gpuBeardCache=new WeakMap()
-const skinCsrCache=new WeakMap()
 const gpuFieldTextures=new Set()
 const required=new Set(['face','brows','eyebrows','contact','cilia','lashes','beard','oral'])
 
+// A close-up can fault in a whole face at once after a long rear view.
+// Read ahead through the existing typed arrays, without copying buffers
+// or writing to the pose. Cover at most 4 MiB of address space per call,
+// checking the deadline every 16 KiB, including the WASM output pages.
+export function portraitPages(){
+ const arrays=[],seen=new WeakSet()
+ function include(...streams){
+   for(const a of streams){
+     if(!a||a.byteLength<16384||seen.has(a))continue
+     arrays.push(new Uint8Array(a.buffer,a.byteOffset,a.byteLength))
+     seen.add(a)
+   }
+ }
+ let index=0,offset=0
+ const sample=new Uint8Array(1024)
+ function readAhead(until,wide=false){
+   if(!arrays.length)return
+   const count=wide?sample.length:256
+   for(let i=0;i<count;i++){
+     const a=arrays[index]
+     sample[i]=a[offset]
+     offset+=4096
+     if(offset>=a.length){offset=0;index=(index+1)%arrays.length}
+     if((i&3)===3&&performance.now()>=until)break
+   }
+ }
+ return {include,readAhead}
+}
+
 function buildSkinCsr(source,bank){
- let perBank=skinCsrCache.get(source)
- if(!perBank){perBank=new WeakMap();skinCsrCache.set(source,perBank)}
- let csr=perBank.get(bank)
- if(csr)return csr
  const vCount=source.attributes.position.count
+ const kernel=skinKernel(bank,vCount)
+ if(kernel)return kernel
  const deg=new Uint16Array(vCount)
  let total=0
  for(let k=0;k<bank.length;k++){
@@ -58,9 +87,7 @@ function buildSkinCsr(source,bank){
      if(norm){tData[o+3]=norm[j3];tData[o+4]=norm[j3+1];tData[o+5]=norm[j3+2]}
    }
  }
- csr={activeCount,vIdx,vOff,tBank,tData}
- perBank.set(bank,csr)
- return csr
+ return {activeCount,vIdx,vOff,tBank,tData}
 }
 
 export function refreshFieldTextures(){
@@ -211,7 +238,7 @@ function frame(p,N,index){
  }
 }
 
-function compile(obj,id){
+function* compile(obj,id){
  const g=obj.geometry,{position:p,normal:n,fibre,follicle}=g.attributes
  const part=obj.userData.portraitPiece==='oral'?(/tongue/i.test(obj.name)?'tongue':'teeth'):obj.userData.portraitPiece
  const native=part==='face'&&obj.isSkinnedMesh&&obj.skeleton.bones.some(b=>b.name==='JoHead1')
@@ -253,6 +280,7 @@ function compile(obj,id){
    if(fibre)row.ends.push(end)
  }
  for(a=0;a<p.count;a=end){
+   if(a%2048===0)yield
    end=a+1
    if(fibre)while(end<p.count&&(follicle?follicle.getX(end)===follicle.getX(a):end%2===1||fibre.getW(end)>0))end++
    const x=p.getX(a)/sx-ox,y=oy-(p.getY(a)-py)/sy,z=(p.getZ(a)-pz)/sx-oz
@@ -277,21 +305,38 @@ function compile(obj,id){
  const normals=part==='face'&&g.index&&n?frame(p.array,n.array,g.index.array):null
  const dense=[]
  for(const row of banks.values()){
+   yield
    const ids=Uint32Array.from(row.ids),xyz=Float32Array.from(row.xyz)
    dense.push({key:row.key,ids,xyz,norm:normals?.(ids,xyz),ends:fibre?Uint32Array.from(row.ends):null})
  }
  return dense
 }
 
-function fields(obj,id){
+function* fieldSteps(obj,id){
  const g=obj.geometry
  const slot=obj.userData.portraitPiece
  const k=slot==='brows'||slot==='eyebrows'?id:slot==='oral'?obj.position.toArray().join(','):0
  if(!cache.has(g))cache.set(g,new Map())
  const variants=cache.get(g)
- if(!variants.has(k))variants.set(k,compile(obj,id))
+ if(!variants.has(k)){
+   const rows=yield* compile(obj,id)
+   yield
+   const csr=slot==='face'&&rows.length?buildSkinCsr(g,rows):null
+   // The per-vertex table now owns all skin deltas. Keep only the rim
+   // rows for the second lip-contact pass and the original control order.
+   const bank=csr?rows.map(row=>row.key.startsWith('rim')?row:{key:row.key}):rows
+   let changed
+   if(csr&&g.attributes.position.count>=25000){
+     changed=new Uint8Array(g.attributes.position.count)
+     for(const {ids} of rows)for(let i=0;i<ids.length;i++)changed[ids[i]]=1
+   }
+   variants.set(k,{bank,csr,changed})
+ }
  return variants.get(k)
 }
+
+const fields=(obj,id)=>finishSteps(fieldSteps(obj,id))
+export const prepareSkin=(actor)=>buildSteps(fieldSteps(actor.face,actor.id))
 
 function bufferCopy(src){
  const a=new BufferAttribute(src.array.slice(),src.itemSize,src.normalized)
@@ -329,6 +374,7 @@ function makeView(src,skin,part,obj){
  if(part==='contact'&&src.attributes.normal)g.attributes.normal=bufferCopy(src.attributes.normal)
  g.morphAttributes=src.morphAttributes
  g.morphTargetsRelative=src.morphTargetsRelative
+ g.morphSource=src.morphSource??src
  g.groups=src.groups
  g.drawRange=src.drawRange
  g.boundingBox=src.boundingBox
@@ -358,28 +404,30 @@ function accumulate(pos,n,b,w){
  }
 }
 
-export function bindFields(obj,id,override=null){
+export function bindFields(obj,id,override=null,include){
  if(!override&&obj.userData.portraitPiece==='oral'){
    const source=obj.geometry
    const regular=bindFields(obj,id,source)
    let smooth,bank
+   function prepare(){
+     if(smooth)return
+     bank=dentition(source,!/tongue/i.test(obj.name),obj.morphTargetDictionary.Cry)
+     smooth=bindFields(obj,id,bank.mesh,include)
+   }
    function pose(p,force,detailed=false){
      if(!detailed){regular.pose(p,force);return}
-     if(!smooth){
-       bank=dentition(source,!/tongue/i.test(obj.name),obj.morphTargetDictionary.Cry)
-       smooth=bindFields(obj,id,bank.mesh)
-     }
+     prepare()
      smooth.pose(p,force)
    }
    const restore=()=>{regular.restore();smooth?.restore();if(obj.geometry===bank?.mesh)obj.geometry=source}
-   return {pose,restore,keys:regular.keys,mutated:/tongue/i.test(obj.name),dispose(){restore();regular.dispose();smooth?.dispose();bank?.release()}}
+   return {pose,prepare,restore,keys:regular.keys,mutated:/tongue/i.test(obj.name),dispose(){restore();regular.dispose();smooth?.dispose();bank?.release()}}
  }
  if(!required.has(obj.userData.portraitPiece))return null
  const piece=obj.userData.portraitPiece
  const skin=piece==='face'
  const mutated=skin||piece==='cilia'||piece==='contact'||(piece==='oral'&&/tongue/i.test(obj.name))
  const source=override||obj.geometry,rest=source.attributes
- const bank=fields(override?{name:obj.name,position:obj.position,userData:obj.userData,geometry:source,morphTargetDictionary:obj.morphTargetDictionary}:obj,id)
+ const {bank,csr,changed:mask}=fields(override?{name:obj.name,position:obj.position,userData:obj.userData,geometry:source,morphTargetDictionary:obj.morphTargetDictionary}:obj,id)
  // Evaluate grown beard field offsets directly in the vertex shader (0 ms CPU, 0 bufferSubData).
  if(piece==='beard'&&obj.material?.isShaderMaterial&&source.attributes.follicle&&bank.length&&
     obj.material.vertexShader?.includes('vec4 p=modelViewMatrix*vec4(transformed,1.);')){
@@ -387,10 +435,23 @@ export function bindFields(obj,id,override=null){
  }
  const g=makeView(source,skin,piece,obj)
  const {position,normal}=g.attributes
+ if(mask)skinUploads(position,mask)
+ if(include){
+   if(csr){
+     include(csr.tData,csr.tBank,csr.vIdx,csr.vOff,...(csr.scratch??[]))
+     for(const list of [g.morphAttributes.position,g.morphAttributes.normal]){
+       for(const attr of list??[])include(attr.array)
+     }
+   }
+   include(rest.position.array,position.array)
+   for(const key of ['normal','fibreAxis']){
+     if(g.attributes[key]!==rest[key])include(rest[key].array,g.attributes[key].array)
+   }
+   for(const b of bank)include(b.ids,b.xyz,b.norm,b.ends)
+ }
  const old=new Float32Array(bank.length).fill(NaN)
  const solve=skin?contactSolve(source,obj,obj.isSkinnedMesh&&obj.skeleton.bones.some(b=>b.name==='JoHead1')):null
  const pads=skin?bank.filter(b=>b.key.startsWith('rim')):null
- const csr=skin&&bank.length?buildSkinCsr(source,bank):null
  let lastContact=0
  function pose(controls,force=false){
    if(obj.geometry!==g)obj.geometry=g
@@ -402,31 +463,35 @@ export function bindFields(obj,id,override=null){
    }
    if(!changed){if(skin)controls.contactLoad=lastContact;return}
    const xyz=position.array,n=skin?normal.array:null
-   xyz.set(rest.position.array)
-   for(const name of ['fibreAxis','normal']){
-     const a=g.attributes[name]
-     if(a&&a!==rest[name]&&!skin){a.array.set(rest[name].array);a.needsUpdate=true}
-   }
-   if(n)n.set(rest.normal.array)
-   if(csr&&n){
-     const {activeCount,vIdx,vOff,tBank,tData}=csr
-     for(let m=0;m<activeCount;m++){
-       const i=vIdx[m]
-       let px=xyz[i],py=xyz[i+1],pz=xyz[i+2]
-       let nx=n[i],ny=n[i+1],nz=n[i+2]
-       const end=vOff[m+1]
-       for(let t=vOff[m];t<end;t++){
-         const w=old[tBank[t]]
-         if(w===0)continue
-         const o=t*6
-         px+=tData[o]*w;py+=tData[o+1]*w;pz+=tData[o+2]*w
-         nx+=tData[o+3]*w;ny+=tData[o+4]*w;nz+=tData[o+5]*w
-       }
-       xyz[i]=px;xyz[i+1]=py;xyz[i+2]=pz
-       n[i]=nx;n[i+1]=ny;n[i+2]=nz
-     }
+   if(csr?.blend&&n){
+     csr.blend(rest,old,xyz,n)
    }else{
-     for(let k=0;k<bank.length;k++)if(old[k])accumulate(xyz,n,bank[k],old[k])
+     xyz.set(rest.position.array)
+     for(const name of ['fibreAxis','normal']){
+       const a=g.attributes[name]
+       if(a&&a!==rest[name]&&!skin){a.array.set(rest[name].array);a.needsUpdate=true}
+     }
+     if(n)n.set(rest.normal.array)
+     if(csr&&n){
+       const {activeCount,vIdx,vOff,tBank,tData}=csr
+       for(let m=0;m<activeCount;m++){
+         const i=vIdx[m]
+         let px=xyz[i],py=xyz[i+1],pz=xyz[i+2]
+         let nx=n[i],ny=n[i+1],nz=n[i+2]
+         const end=vOff[m+1]
+         for(let t=vOff[m];t<end;t++){
+           const w=old[tBank[t]]
+           if(w===0)continue
+           const o=t*6
+           px+=tData[o]*w;py+=tData[o+1]*w;pz+=tData[o+2]*w
+           nx+=tData[o+3]*w;ny+=tData[o+4]*w;nz+=tData[o+5]*w
+         }
+         xyz[i]=px;xyz[i+1]=py;xyz[i+2]=pz
+         n[i]=nx;n[i+1]=ny;n[i+2]=nz
+       }
+     }else{
+       for(let k=0;k<bank.length;k++)if(old[k])accumulate(xyz,n,bank[k],old[k])
+     }
    }
    if(solve){
      const d=solve(controls,xyz,obj.morphTargetInfluences)

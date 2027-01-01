@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {forms} from './native-rig/sword-forms.mjs'
 import {swings,rootStep,strikeFrame} from './boss-strides.mjs'
 
 const v=(...p)=>new T.Vector3(...p)
@@ -77,12 +78,20 @@ function shieldSample(plate,pivot,face) {
 export function makeContacts(player) {
   const samples=steelSamples(player.blade),poses={}
   player.reset()
-  for(const [id,[clip,,hit]] of Object.entries(swings)){
-    player.apply(clip,hit,id,0,0)
-    const ram=id==='ram',arm=ram?player.upper.shield:player.upper.sword
+  function capture(id,ram){
+    const arm=ram?player.upper.shield:player.upper.sword
     const pivot=pos(arm),prop=ram?player.shield:player.blade
     const closest=ram?shieldSample(prop,pivot,player.face):samples(pivot)
     poses[id]={arm,pivot,prop,closest,inverse:prop.matrixWorld.clone().invert()}
+  }
+  for(const [id,[clip,,hit]] of Object.entries(swings)){
+    if(['cut','return','thrust','low','riposte','punish'].includes(id))continue
+    player.apply(clip,hit,id,0,0)
+    capture(id,id==='ram')
+  }
+  for(const form of forms){
+    player.perform({form,run:0,stroke:{hit:1},serial:form.clip},1,0,0)
+    capture(form.clip,form.shield)
   }
   player.reset()
   const {root}=player
@@ -95,12 +104,12 @@ export function makeContacts(player) {
     const weight=impact?1:smoothstep(dt,-min(.146,a.stroke.hit*.87),-.008)*
       (1-smoothstep(dt,0,.166))*(1-smoothstep(s.range-a.reach,.245,.685))
     if(weight<=0)return
-    const {arm,pivot,prop,closest,inverse}=poses[a.id]
+    const {arm,pivot,prop,closest,inverse}=poses[a.form?.clip??a.id]
     const target=root.worldToLocal(point.clone())
     // During anticipation use the projected distance at contact. No drag
     // toward an opponent still metres out of range.
     if(!a.landed){
-      const remaining=rootStep(a.clip,strikeFrame(a,age),swings[a.id][2]).z
+      const remaining=a.form?a.measure:rootStep(a.clip,strikeFrame(a,age),swings[a.id][2]).z
       target.z-=min(max(0,s.range-a.reach),max(0,remaining),a.measure)
     }
     const goal=target.sub(pivot)

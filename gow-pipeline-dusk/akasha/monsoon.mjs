@@ -1,12 +1,10 @@
+import {gameBytes} from '../delivery/client.mjs'
 // Reconstruct the 120 Hz marker tracks once. A moving point needs a
 // position and one signed velocity increment for continuous playback.
 import * as T from 'three'
 export async function waterCache(){
  const url='/gow-pipeline-dusk/assets/Akasha/Rain.bin'
- const res=await fetch(T.DefaultLoadingManager.resolveURL(url))
- if(!res.ok)throw Error('Could not load water tracks '+res.status)
- const body=new Response(res.body.pipeThrough(new DecompressionStream('gzip')))
- const file=new DataView(await body.arrayBuffer())
+ const file=new DataView(await gameBytes(T.DefaultLoadingManager.resolveURL(url),true))
  let at=0
  function word(){at+=4;return file.getUint32(at-4,true)}
  function decode(){

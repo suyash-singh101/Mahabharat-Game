@@ -2,7 +2,7 @@
 // both pieces of actual, posed equipment. Keep the two anchors in material
 // space, so the mark follows a plate as the defender turns or falls.
 import * as T from 'three'
-import {crossing,locate} from './crossing.mjs'
+import {crossing,locate,prepareCrossing,skinBlocks,outside} from './crossing.mjs'
 const {max,min,floor,abs,sqrt}=Math
 const V=(...p)=>new T.Vector3(...p)
 const frame=()=>new T.Matrix4()
@@ -84,21 +84,35 @@ function catalog(o){
    if(unique.has(hash))continue
    unique.add(hash);raw.push(i)
  }
- const slots=o.skeleton.bones.map(()=>null)
  const ids=Uint32Array.from(raw)
- const local=V()
- return {lo,hi,each(visit){
+ const blocks=skinBlocks(g,ids,96),slots=[],active=[]
+ for(const i of ids)for(let l=0;l<4;l++){
+   if(!w.getComponent(i,l))continue
+   const bone=j.getComponent(i,l)
+   if(!slots[bone]){slots[bone]=frame();active.push(bone)}
+ }
+ const local=V(),region=new T.Box3()
+ return {lo,hi,each(visit,start,radius){
    const bones=o.skeleton.bones,inverses=o.skeleton.boneInverses
-   for(let i=0;i<slots.length;i++)slots[i]=null
-   for(let k=0;k<ids.length;k++){
-     const i=ids[k],bone=j.getX(i)
-     if(w.getX(i)<.99999){
-       o.getVertexPosition(i,local).applyMatrix4(o.matrixWorld)
-     }else{
-       const m=slots[bone]??=frame().multiplyMatrices(bones[bone].matrixWorld,inverses[bone]).multiply(o.bindMatrix)
-       local.fromBufferAttribute(p,i).applyMatrix4(m)
+   for(const i of active)slots[i].multiplyMatrices(bones[i].matrixWorld,inverses[i]).multiply(o.bindMatrix)
+   const bounded=o.bindMode===T.AttachedBindMode&&!g.morphAttributes.position?.length
+   for(const block of blocks){
+     // A point outside this radius already loses on distance bias
+     // alone. Keep evaluating candidates in their original order.
+     if(bounded){
+       const d=radius()
+       region.min.copy(start).addScalar(-d);region.max.copy(start).addScalar(d)
+       if(outside(block,region,slots))continue
      }
-     visit(local,i,o)
+     for(let k=block.start;k<block.end;k++){
+       const i=ids[k],bone=j.getX(i)
+       if(w.getX(i)<.99999){
+         o.getVertexPosition(i,local).applyMatrix4(o.matrixWorld)
+       }else{
+         local.fromBufferAttribute(p,i).applyMatrix4(slots[bone])
+       }
+       visit(local,i,o)
+     }
    }
  }}
 }
@@ -118,7 +132,7 @@ export function fitSurfaces(rig,unit){
  }
  for(const soldier of unit)for(const name of support){
    const o=soldier.group.getObjectByName(name)
-   if(o?.geometry)card(o)
+   if(o?.geometry){card(o);prepareCrossing(o.geometry)}
  }
 }
 export function pair(prop,soldier,start,ram,pivot,previous){
@@ -152,7 +166,8 @@ export function pair(prop,soldier,start,ram,pivot,previous){
  if(edge){
    target={...edge,prop,soldier,start,ram,at:locate(edge,V(),false)}
  }else{
-   for(const o of surfaces)card(o).each(consider)
+   const radius=()=>min(.57,sqrt(best/.0144))
+   for(const o of surfaces)card(o).each(consider,start,radius)
  }
  if(target){
    const {local,source,point,o,i}=target

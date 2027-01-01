@@ -74,9 +74,9 @@
     </div>
     <button id="move-list"><kbd>WASD</kbd>Move</button>
     <div id="stroke-keys">
-      <button data-act="light"><kbd>J</kbd>Light</button>
-      <button data-act="heavy"><kbd>L</kbd>Heavy</button>
-      <button data-act="guard"><kbd>K</kbd>Deflect</button>
+      <button data-act="light"><kbd>LMB</kbd>Light</button>
+      <button data-act="heavy"><kbd>Ctrl</kbd>Heavy</button>
+      <button data-act="guard"><kbd>RMB</kbd>Deflect</button>
       <button data-act="dodge"><kbd>Space</kbd>Dodge</button>
     </div>
     <button data-act="burst" id="burst"><kbd>U</kbd>Solar arc</button>
@@ -88,22 +88,22 @@
       <small>Chakravyuha &nbsp; ◆ &nbsp; Paused</small>
       <h2 id="guide-title">Sword &amp; shield</h2>
       <div class="spear-guide">
-        <div class="guide-row"><strong data-touch="Light">J &nbsp; Light</strong><span>Tap again as the blade lands for a return cut.</span></div>
-        <div class="guide-row"><strong data-touch="Heavy">L &nbsp; Heavy</strong><span>Cleave through a shield at the cost of stamina.</span></div>
-        <div class="guide-row"><strong data-touch="Third cut">J · J · J / L</strong><span>After two light cuts, use Light to thrust or Heavy to ram. Delay Light for a low feint.</span></div>
-        <div class="guide-row"><strong data-touch="Deflect">K &nbsp; Deflect</strong><span>Tap on gold, then counter with Light. Hold to block.</span></div>
-        <div class="guide-row"><strong data-touch="Dodge">Space &nbsp; Dodge</strong><span>Steer away from a red thrust as you dodge.</span></div>
-        <div class="guide-row"><strong data-touch="Solar arc">U &nbsp; Solar arc</strong><span>Spend a full sun meter on one sweeping strike.</span></div>
-        <div class="guide-row"><strong data-touch="Finish">E &nbsp; Finish</strong><span>Close in on a weakened opponent to finish him.</span></div>
+        <div class="guide-row"><strong data-touch="Light" data-bind="light"></strong><span>Tap again as the blade lands for a return cut.</span></div>
+        <div class="guide-row"><strong data-touch="Heavy" data-bind="heavy"></strong><span>Cleave through a shield at the cost of stamina.</span></div>
+        <div class="guide-row"><strong data-touch="Third cut" data-bind="light · light · light / heavy"></strong><span>After two light cuts, use Light to thrust or Heavy to ram. Delay Light for a low feint.</span></div>
+        <div class="guide-row"><strong data-touch="Deflect" data-bind="guard"></strong><span>Tap on gold, then counter with Light. Hold to block.</span></div>
+        <div class="guide-row"><strong data-touch="Dodge" data-bind="dodge"></strong><span>Steer away from a red thrust as you dodge.</span></div>
+        <div class="guide-row"><strong data-touch="Solar arc" data-bind="burst"></strong><span>With a full sun meter, use this button or hold Guard and tap Light.</span></div>
+        <div class="guide-row"><strong data-touch="Finish" data-bind="finish"></strong><span>Close in on a weakened foe. Attack also works when Finish appears.</span></div>
       </div>
-      <div class="guide-row"><strong data-touch="3 light cuts">J · J · J</strong><span>Cut, return, thrust. Delay the last cut to slip under a shield.</span></div>
-      <div class="guide-row"><strong data-touch="Two lights, heavy">J · J · L</strong><span>Ram the guard with your shield to break the Captain’s dhal.</span></div>
-      <div class="guide-row"><strong data-touch="Light, heavy">J · L · J / L</strong><span>Lift the blade. Follow with Light to thrust or Heavy for an overhead cleave.</span></div>
-      <div class="guide-row"><strong data-touch="Deflect">K &nbsp; Deflect</strong><span>Tap at the gold flash, then counter with Light or Heavy. Hold to block at a stamina cost.</span></div>
-      <div class="guide-row"><strong data-touch="Dodge">Space &nbsp; Dodge</strong><span>Evade red attacks. Steer as you dodge, then strike from the flank.</span></div>
-      <div class="guide-row"><strong data-touch="Solar arc">U &nbsp; Solar arc</strong><span>Vary attacks and time defenses to fill the sun. Spend it on a sweeping strike.</span></div>
-      <div class="guide-row"><strong data-touch="Finish">E &nbsp; Finish</strong><span>Close in when the boss is weakened and exposed.</span></div>
-      <p class="key-notes">WASD moves relative to the camera. Left click for Light, right click for Heavy. Press H to hide or show the interface.</p>
+      <div class="guide-row"><strong data-touch="3 light cuts" data-bind="light · light · light"></strong><span>Cut, return, thrust. Delay the last cut to slip under a shield.</span></div>
+      <div class="guide-row"><strong data-touch="Two lights, heavy" data-bind="light · light · heavy"></strong><span>Ram the guard with your shield to break the Captain’s dhal.</span></div>
+      <div class="guide-row"><strong data-touch="Light, heavy" data-bind="light · heavy · light / heavy"></strong><span>Lift the blade. Follow with Light to thrust or Heavy for an overhead cleave.</span></div>
+      <div class="guide-row"><strong data-touch="Deflect" data-bind="guard"></strong><span>Tap at the gold flash, then counter with Light or Heavy. Hold to block at a stamina cost.</span></div>
+      <div class="guide-row"><strong data-touch="Dodge" data-bind="dodge"></strong><span>Evade red attacks. Steer as you dodge, then strike from the flank.</span></div>
+      <div class="guide-row"><strong data-touch="Solar arc" data-bind="burst"></strong><span>With a full sun meter, use this button or hold Guard and tap Light.</span></div>
+      <div class="guide-row"><strong data-touch="Finish" data-bind="finish"></strong><span>Close in on a weakened foe. Attack also works when Finish appears.</span></div>
+      <p class="key-notes"></p>
       <p class="touch-notes">Hold the arrows to move relative to the camera. Tap the action buttons to strike or defend.</p>
       <div class="guide-settings">
         <button id="steady" aria-pressed="false">Steady camera</button>

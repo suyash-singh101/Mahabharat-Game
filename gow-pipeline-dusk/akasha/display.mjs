@@ -1,3 +1,4 @@
+import {gameBytes} from '../delivery/client.mjs'
 import * as T from 'three'
 
 // The scene stays linear sRGB in half float. Only the last screen pass
@@ -13,9 +14,7 @@ export async function colourTransform(renderer,params){
  const p3=gl.drawingBufferColorSpace==='display-p3'
  const gamut=p3?'P3':'D65'
  const path='/gow-pipeline-dusk/assets/Akasha/'+gamut+'.bin'
- const response=await fetch(T.DefaultLoadingManager.resolveURL(path))
- if(!response.ok)throw Error('Display transform '+response.status)
- const a=new Uint16Array(await response.arrayBuffer())
+ const a=new Uint16Array(await gameBytes(T.DefaultLoadingManager.resolveURL(path)))
  if(a.length!==65*65*65*4)throw Error('Incomplete colour transform')
  const lut=new T.Data3DTexture(a,65,65,65)
  lut.type=T.HalfFloatType

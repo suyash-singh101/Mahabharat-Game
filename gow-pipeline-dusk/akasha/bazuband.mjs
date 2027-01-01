@@ -104,7 +104,7 @@ function plates(g,s,h,fore){
    // Project a design down the centreline. A surface coordinate remains
    // continuous as the sheet tapers and rolls into the crease at the elbow.
    for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
-     g.frames.splice((start+j*cols+i)*4,4,i/(cols-1),j/(rows-1),inner,23)
+     g.frames.set([i/(cols-1),j/(rows-1),inner,23],(start+j*cols+i)*4)
    }
    for(const b of [0,1]){
      for(const [margin,r,c] of [[.001,3.4,h.rim],[.009,2.12,h.edge],[.052,1.28,h.rim]]){

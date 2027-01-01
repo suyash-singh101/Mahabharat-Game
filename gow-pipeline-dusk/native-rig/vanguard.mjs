@@ -1,3 +1,4 @@
+import {footSpeed} from '../combat-controls.mjs'
 import * as T from 'three'
 import {duelLens} from '../akasha/duel-lens.mjs'
 import {clearanceHeads} from '../akasha/pole.mjs'
@@ -5,8 +6,8 @@ import {fitting} from '../akasha/fitting.mjs'
 import {driver} from './driver.mjs'
 import {cameraHeading,movementYaw} from '../movement.mjs'
 import {keepOnField,openFieldRadius} from '../journey/arena.mjs'
-import {chooseStroke,strokes as duelStrokes} from '../boss-moves.mjs'
-import {backFoot,commit,forwardWeight,retreatStep,swings} from '../boss-strides.mjs'
+import {chooseStroke,attackEffort,commitEffort,strokes as duelStrokes} from '../boss-moves.mjs'
+import {backFoot,commit,retreatStep,swings} from '../boss-strides.mjs'
 import {fitGuard} from './guards.mjs'
 import {shieldPieces} from '../boss-splinters.mjs'
 
@@ -40,13 +41,13 @@ const corpseSleepAge=2.75,corpseDespawnStart=4.6,corpseDespawnDuration=1.65
 // The spear line uses its own health scale and allows several targets per pass.
 const power={cut:34,return:34,thrust:46,low:48,rise:60,ram:72,pursue:44,crush:80,
  cleave:72,riposte:61,punish:75,flank:58,dash:40,burst:92,finish:150}
-export const company={name:'The Vanguard',title:'Ring I   /   The spear line',opening:'Tap J for a light cut or L for a heavy. Tap again to chain strikes.',life:348,guard:3,phase:'Last stand'}
+export const company={name:'The Vanguard',title:'Ring I   /   The spear line',opening:'Chain J and L. Tap K at the flash to parry and strike back.',life:348,guard:3,phase:'Last stand'}
 
 // One combat clock for inputs, action curves and collision. Impacts pause the
 // simulation but let dust, shield fragments, sound and the camera keep moving.
-export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil}){
+export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil,feet}){
  const rig=driver(hero,player),guards=unit.map(o=>fitGuard(o,soil,floor)),pieces=shieldPieces(root,unit[2],floor)
- const spirit=hero.root,fit=fitting(hero,rig)
+ const spirit=hero.root,fit=fitting(hero,rig,feet)
  const sentries=clearanceHeads(hero,unit)
  const lens=duelLens(),haft=v()
  const shieldSweep=[rig.disc],lastShield=[v()]
@@ -72,8 +73,8 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
  // share the strongest impulse, even across a display frame boundary.
  function strikeImpact(action,fallen,heavy){
   const amount=fallen?1.27:heavy?1:.68,pause=fallen?.115:heavy?.093:.058
-  if(!action.stopped){
-   action.stopped=true
+  if(!action.hitStopped){
+   action.hitStopped=true
    pendingImpact={at:s.time,amount,pause}
   }else if(pendingImpact){
    pendingImpact.amount=max(pendingImpact.amount,amount)
@@ -96,7 +97,7 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
   }))
   s={index:3,boss:company,state:'ready',time:0,elapsed:0,ended:0,hp:100,life:company.life,guard:3,stamina:100,charge:0,
     best:0,chain:0,lastHit:-4,defended:0,evaded:0,total:0,action:null,intent:null,reply:null,cue:'',cueUntil:0,phase:1,
-    freeze:0,regroupUntil:0,hero:h,foe:men[0],get canFinish(){return this.state==='fighting'&&this.foe.hp>0&&this.foe.hp<=34&&dist(h,this.foe)<2.04&&!this.intent}}
+    freeze:0,regroupUntil:0,hero:h,foe:men[0],locked:false,get canFinish(){return this.state==='fighting'&&this.foe.hp>0&&this.foe.hp<=34&&dist(h,this.foe)<2.04&&!this.intent}}
   guards.forEach((o,i)=>{
    o.reset();o.group.visible=true;o.group.scale.setScalar(men[i].scale);o.gear.setBoss(true);o.gear.setBroken(false)
    o.group.userData.sleeping=false;o.group.userData.despawned=false;o.group.userData.sinkY=0;o.group.userData.sunkFinal=false
@@ -130,6 +131,22 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
   if(s.state==='ready')start()
   if(s.state!=='fighting'||pressed.has(key))return
   pressed.add(key)
+  if(key==='lock'){
+   s.locked=!s.locked
+   cue(s.locked?'Target locked':'Auto target')
+   return
+  }
+  if(key==='target'||key==='previous'){
+   const step=key==='target'?1:-1
+   for(let i=1;i<men.length;i++){
+    const next=men[(s.foe.i+step*i+men.length)%men.length]
+    if(!next.hp)continue
+    s.foe=next;s.locked=true
+    cue('Target locked')
+    break
+   }
+   return
+  }
   if(!['guard','light','heavy','dodge','burst','finish'].includes(key))return
   if(key==='burst'&&s.charge<100||key==='finish'&&!s.canFinish)return
   const defense=key==='guard'||key==='dodge'
@@ -138,12 +155,12 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
   // Only a fresh press can queue a strike. Holding a button never schedules
   // the following cut, and a defensive input can replace the queued strike.
   let until=s.time+.16
-  if(m&&!defense&&s.time-a.start>=m.hit-m.buffer)until=max(until,a.start+m.link+.025)
+  if(m&&!defense&&s.time-a.start>=m.hit-m.buffer-1e-9)until=max(until,a.start+m.link+.025)
   queued={key,at:s.time,until}
  }
  function play(id,clip,span,blend=.11,extra={}){
   s.action={id,clip,start:s.time,span,...extra}
-  rig.play(clip,false,blend,0,!!extra.deflect,extra.heading)
+  rig.play(clip,false,blend,0,!!extra.deflect,extra.heading,extra.lift)
  }
  function spend(cost){if(cost){s.stamina-=cost;lastSpend=s.time}}
  function consume(){
@@ -163,7 +180,9 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
   if(defense){previous=null;parry=-1;s.reply=null}
   if(key==='guard'){
    s.guardTime=s.time
-   play('guard',3,.43,.087)
+   const lead=s.intent?.at-s.time
+   const lift=lead>0&&lead<.278&&!s.intent.spec.red?lead:null
+   play('guard',3,.43,.087,{lift})
    emit('guard');return
   }
   if(key==='dodge'){
@@ -181,26 +200,29 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
   const prior=previous&&at<=previous.until?previous.id:''
   const id=chooseStroke(key,prior,at-s.lastHit,opening)
   const m=strokes[id]
-  if(s.stamina<m.cost){cue('Catch your breath');return}
+  const effort=attackEffort(s,id,opening)
+  if(s.stamina<effort.cost){if(s.time>s.cueUntil)cue('Parry or step back to recover');return}
   if(key==='burst')s.charge=0
-  parry=-1;s.reply=null;spend(m.cost)
+  parry=-1;s.reply=null;spend(effort.cost)
   const reverse=id==='cut'?backFoot(h,h.yaw):0
-  const motion=commit(id,m,dist(h,s.foe),false,opening,reverse)
+  const motion=commit(id,m,dist(h,s.foe),false,opening,reverse,a??null,age)
+  const leverage=commitEffort(s,effort,motion.stroke.link)
+  if(leverage<1&&s.time>s.cueUntil)cue('Off balance  ·  Parry or evade')
   // A spearman steps back roughly 40 cm to wind up. Allow that much of
   // the authored stride to finish before the foot plants. The blade still
   // has to sweep through the posed enemy to do damage.
   if(s.intent?.who===s.foe)motion.measure+=.42
-  motion.reach-=.12
-  motion.measure+=.12
-  if(id==='cut')motion.measure=min(motion.measure,.44*forwardWeight(reverse))
-  // The return cut can still be pushing the guard back as the third tap
-  // starts. Let the authored thrust step follow up to 8 cm of that recoil.
-  if(id==='thrust'&&s.foe.clip==='Hit')motion.measure+=min(.08,s.foe.push/6.8)
+  if(motion.form){
+   motion.distance=motion.measure
+  }else{
+   motion.reach-=.12
+   motion.measure+=.12
+  }
   // The native recoil pulls the chest back. Let the rising cut finish its
   // planted step into that space while the blade is still travelling.
   if(id==='rise')motion.reach-=.28
   previous=null
-  s.action={id,...motion,span:motion.stroke.end,start:s.time,serial:++serial,
+  s.action={id,...motion,leverage,span:motion.stroke.end,start:s.time,serial:++serial,
     connected:false,landed:false,hit:new Set(),input:key,target:s.foe}
   emit('swing',{id,hit:motion.stroke.hit,serial,input:key})
  }
@@ -226,7 +248,7 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
    const [f,r]=axes()
    const cover=!!a||pressed.has('guard')
    // Steer in view space, then pick the body-relative gait after collision.
-   const axis=movementYaw(viewYaw,r,f),speed=f||r?cover?1.61:3:0
+   const axis=movementYaw(viewYaw,r,f),speed=f||r?cover?1.61:footSpeed(pressed,3):0
    const follow=1-exp(-dt*(speed?21:28))
    h.vx+=(sin(axis)*speed-h.vx)*follow
    h.vz+=(cos(axis)*speed-h.vz)*follow
@@ -262,7 +284,8 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
     const red=++count%3===0
     const wind=red?1.04:.77
     s.intent={who:p,at:now+wind,wind,spec:{red,label:red?'Driving thrust':'Spear thrust'},resolved:false}
-    s.foe=p;p.wind=wind;p.red=red;poseGuard(p,'Attack');emit('wind',{id:'thrust'})
+    if(!s.locked)s.foe=p
+    p.wind=wind;p.red=red;poseGuard(p,'Attack');emit('wind',{id:'thrust'})
    }
   }
   for(const p of men){
@@ -325,10 +348,10 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
   const a=s.action
   if(!a?.stroke)return
   const dt=(s.time-a.start-a.stroke.hit)*a.stroke.speed
+  const solar=a.id==='burst',heavy=!!a.stroke.heavy,ram=a.stroke.motion==='ram'
+  if(!ram&&dt>=-.15&&dt<=.16)trail={base:rig.blade[0],tip:rig.blade[12],power:heavy?1.15:.86,solar,serial:a.serial}
   if(dt<-.078)return
   if(dt>.118){a.landed=true;return}
-  const solar=a.id==='burst',heavy=!!a.stroke.heavy,ram=a.id==='ram'
-  if(!ram)trail={base:rig.blade[0],tip:rig.blade[12],power:heavy?1.15:.86,solar,serial:a.serial}
   for(const p of men){
    if(!p.hp||a.hit.has(p.i)||dist(p,h)>2.62)continue
    if(a.id==='finish'&&p!==a.target)continue
@@ -340,23 +363,32 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
    a.hit.add(p.i)
    if(!a.connected){
     a.connected=a.landed=true
-    previous=a.stroke.endChain?null:{id:a.id,until:s.time+.56}
+    previous=a.stroke.endChain?null:{id:a.form?.shield?'ram':a.id,until:s.time+.56}
    }
-   const block=touch.guard&&!heavy&&p.clip==='Guard'&&p.i===2&&!a.stroke.slip
-   const damage=block?14:power[a.id]
+   const tired=a.leverage<1
+   const block=touch.guard&&p.clip==='Guard'&&(tired||!heavy&&p.i===2)&&!a.stroke.slip
+   const damage=Math.round((block?14:power[a.id])*a.leverage)
    const before=p.hp;p.hp=max(0,p.hp-damage);s.life-=before-p.hp
    const fallen=!p.hp,kind=fallen?'finish':block?'block':heavy?'heavy':'slash'
    s.chain++;s.total++;s.lastHit=s.time;s.best=max(s.best,s.chain)
-   s.charge=min(100,s.charge+(solar?0:heavy?22:15))
+   s.charge=min(100,s.charge+(solar?0:tired?3:heavy?22:15))
    const outward=angle(h,p)
-   p.pushYaw=outward;p.push=heavy?5.4:3.6
+   p.pushYaw=outward;p.push=tired?.88:heavy?5.4:3.6
    if(!p.broken&&p.i===2&&(p.hp<=92||heavy)){
     p.broken=true;f.gear.setBroken(true);pieces.launch(s.elapsed,f.points[7],dir(outward));emit('break')
     cue('Shattered guard')
    }
-   if(s.intent?.who===p)s.intent=null
-   nextAttack=max(nextAttack,s.time+(heavy?1.06:.74))
-   poseGuard(p,fallen?'Fall':block?'Block':'Hit')
+   // A weak cut cannot cancel a committed thrust. Keep the spear
+   // aimed through its original contact and end the pause between ranks.
+   if(tired&&!fallen){
+    s.regroupUntil=0
+    nextAttack=min(nextAttack,s.time+.165)
+    if(s.intent?.who!==p)poseGuard(p,block?'Block':'Hit')
+   }else{
+    if(s.intent?.who===p)s.intent=null
+    nextAttack=max(nextAttack,s.time+(heavy?1.06:.74))
+    poseGuard(p,fallen?'Fall':block?'Block':'Hit')
+   }
    strikeImpact(a,fallen,heavy)
    flare(solar?'solar':kind,point,outward,fallen?1.16:1,mark)
    emit('contact',{id:a.id,kind,blocked:block,enemy:p.i,serial:a.serial,damage:before-p.hp,point:point.toArray(),clip:player.pose.clip,frame:player.pose.frame})
@@ -380,14 +412,15 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
   if(dodged||separation>.115||dist(h,p)>2.99){
    s.evaded++;cue('Evaded');emit('evaded',{enemy:p.i});return
   }
-  if(defended&&!intent.spec.red&&s.stamina>9){
+  if(defended&&!intent.spec.red&&(parried||s.stamina>=10)){
    if(parried){
     s.defended++;s.charge=min(100,s.charge+26)
+    s.stamina=min(100,s.stamina+19);s.exertion=null
     parry=s.time+.82;s.reply={kind:'parry'}
     p.pushYaw=angle(h,p);p.push=.52;poseGuard(p,'Hit')
     nextAttack=s.time+1.52;cue('Deflected  ·  J to counter')
    }else{spend(10);cue('Blocked')}
-   play('guard',4,.35,.048,{deflect:parried})
+   play('guard',4,.41,.048,{deflect:parried})
    const haft=unit[p.i].node('LanceGrip').getWorldPosition(v())
    const velocity=v().subVectors(tip,haft).setLength(parried?12.4:8.1)
    const plane=v(0,0,1).transformDirection(rig.shield.matrixWorld)
@@ -418,7 +451,8 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
   if(s.time-lastSpend>1)s.stamina=min(100,s.stamina+19*step)
   if(s.time-s.lastHit>2.19)s.chain=0
   if(s.time>=parry)s.reply=null
-  s.foe=s.intent?.who??nearest()
+  if(!s.foe.hp)s.locked=false
+  if(!s.locked)s.foe=s.intent?.who??nearest()
   updateHero(step);advanceFoes(step);rig.trace();faceGuards();swing()
   if(pendingImpact&&(s.time>pendingImpact.at||s.state!=='fighting')){
    shock(pendingImpact.amount,pendingImpact.pause)
@@ -452,7 +486,7 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
  function render(camera){
   const edge=fit.render(s,trail)
   if(scene.userData.inspectSteel)scene.userData.inspectSteel(fit.current,s)
-  const lensTarget=s.intent?.who??s.foe
+  const lensTarget=s.locked?s.foe:s.intent?.who??s.foe
   let aim=guards[lensTarget.i].points[0]
   if(s.state==='won'){
    const turn=smoothstep(s.time-s.ended,.84,1.92)
@@ -516,7 +550,7 @@ export function createVanguard({scene,root,hero,player,unit,soil,fx,floor=soil})
  function status(){
   return {active:true,index:3,state:s.state,time:s.time,elapsed:s.elapsed,action:s.action?.id??null,age:rig.time,
    serial:s.action?.serial??null,actionAge:s.action?s.time-s.action.start:0,clip:player.pose.clip,position:[h.x,h.z],hp:s.hp,life:s.life,stamina:s.stamina,charge:s.charge,canFinish:s.canFinish,
-   best:s.best,total:s.total,defended:s.defended,evaded:s.evaded,remaining:s.guard,range:dist(h,s.foe),enemy:s.foe.i,
+   best:s.best,total:s.total,defended:s.defended,evaded:s.evaded,remaining:s.guard,range:dist(h,s.foe),enemy:s.foe.i,locked:s.locked,
    enemies:men.map(p=>[p.hp,p.clip,p.x,p.z]),until:s.intent?s.intent.at-s.time:-1,red:!!s.intent?.spec.red,
    contacts:history.filter(e=>e.type==='contact').length,tip:rig.blade[12].toArray(),cue:s.cueUntil>s.time?s.cue:''}
  }

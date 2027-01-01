@@ -1,3 +1,7 @@
+import {plainSectors} from './plain-sectors.mjs'
+import {indexedNormals} from './cloth-grid.mjs'
+import {gameBytes} from '../delivery/client.mjs'
+import {yieldTask,sliceBudget} from './loading.mjs'
 // One continuous border connects the irregular pressure mesh to the
 // regional topography. Rings share their edge vertices. There is no skirt.
 import * as T from 'three'
@@ -9,9 +13,7 @@ const {smoothstep,lerp}=T.MathUtils
 export const edge=159
 export async function alluvium(){
  const url=T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Nali.bin')
- const response=await fetch(url)
- if(!response.ok)throw Error('Nali terrain unavailable '+response.status)
- const binary=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ const binary=await gameBytes(url,true)
  const [n,span,count,stride]=new Uint32Array(binary,0,4)
  const image=new Uint8Array(binary,16,n*n*4)
  const trees=new Float32Array(binary,16+n*n*4,count*stride)
@@ -43,7 +45,7 @@ export async function alluvium(){
 
 // Triangulate neighbouring rectangular contours by walking the next
 // projected breakpoint. The first is the actual border of the game mesh.
-export function delta(field,ground,width,base){
+export async function delta(field,ground,width,base){
  const p=ground.attributes.position
  const rows=p.count/width
  const positions=[],indices=[]
@@ -72,7 +74,9 @@ export function delta(field,ground,width,base){
  // Keep the channel up to 24 triangles across. Grow continuously with
  // distance once the field occupies less than a few hundred pixels.
 
+ const budget=sliceBudget()
  for(let d=edge+.85;d<2080;){
+  if(budget())await yieldTask()
   const pitch=d<332?1.78:d<520?3.52:d<658?6.25:d<890?14.1:41.4
   const next=[[],[],[],[]],n=round(2*d/pitch)
   for(let s=0;s<4;s++)for(let q=0;q<n;q++){
@@ -99,10 +103,12 @@ export function delta(field,ground,width,base){
   prev=next
   d+=pitch*.895
  }
+ await yieldTask()
  const geo=new T.BufferGeometry()
  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
  geo.setIndex(indices)
- geo.computeVertexNormals()
+ await yieldTask()
+ indexedNormals(geo)
  return geo
 }
 
@@ -120,7 +126,7 @@ export const verge=/* glsl */`
  if(borderRad>124.){
   vec3 nField=normalize(nonPerturbedNormal*mat3(viewMatrix));
   float daylight=1.;
-  #ifdef KURA_HOST
+  #if defined(KURA_HOST) && defined(KURA_SOLAR_SHADOW)
     daylight=hostShadow();
   #endif
   vec3 bare=vec3(.181,.114,.061)*plainMix(nField,uSunDir,cloudSun*daylight)*(.61+.39*daylight);
@@ -335,7 +341,7 @@ const forest=/* glsl */`
  }
 `
 
-export function lowland(group,ground,width,field,gi,ripples,base,boughs){
+export async function lowland(group,ground,width,field,gi,ripples,base,boughs){
  const {uSunDir,uTime,uProbeVolume,uSkyGrid,uShelf,uFront}=gi.sharedUniforms
  const uniforms={uSunDir,uTime,uProbeVolume,uSkyGrid,uShelf,uFront,tEarth:{value:field.ortho},
    tLeaves:{value:boughs},tRipples:{value:ripples},uSpan:{value:field.span}}
@@ -346,9 +352,10 @@ export function lowland(group,ground,width,field,gi,ripples,base,boughs){
   group.add(o)
   return o
  }
- const valley=add('Khadar • alluvial plain',delta(field,ground,width,base),plain)
+ const valley=add('Khadar • alluvial plain',await delta(field,ground,width,base),plain)
  valley.geometry.userData.regional=true
  valley.material.userData.hostReceiver=true
+ valley.userData.sectors=await plainSectors(valley)
  // Cut away the centre of the water table before rasterization. No
  // chance of water entering the near pressure grid, even at grazing angles.
  const g=new T.PlaneGeometry(1240,1240,62,62).rotateX(-PI*.5)

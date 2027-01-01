@@ -106,18 +106,26 @@ export function heave(earth,parts,width,rows,X,Z,soil){
      const l=max(i,left),r=min(i+w,right),u=max(j,bottom),v=min(j+h,top)
      part.sliced=false
      if(l>=r||u>=v)continue
+     part.sliced=true
+     // A moving cut can change a neighbouring tile without moving any
+     // of this tile's edges. Keep its current index buffer in that case.
+     if(part.left===l&&part.right===r&&part.bottom===u&&part.top===v)continue
+     part.left=l;part.right=r;part.bottom=u;part.top=v
      const source=detail[0]
-     if(!part.open){
-       part.open=new T.BufferAttribute(new Uint32Array(source.count),1)
-       part.open.setUsage(T.DynamicDrawUsage)
-     }
-     const dest=part.open
-     let count=0
+     // Alternate the two streams instead of rewriting the buffer the
+     // GPU just submitted. Full rows preceding both cuts never change.
+     const dest=part.spare??new T.BufferAttribute(source.array.slice(),1).setUsage(T.StreamDrawUsage)
+     part.spare=part.open
+     part.open=dest
+     const prefix=(u-j)*w*6
+     const start=min(prefix,dest.prefix??prefix)
+     dest.prefix=prefix
+     let count=start
      const copy=(lo,hi)=>{
        dest.array.set(source.array.subarray(lo,hi),count)
        count+=hi-lo
      }
-     copy(0,(u-j)*w*6)
+     copy(start,prefix)
      for(let y=u;y<v;y++){
        const start=(y-j)*w*6
        copy(start,start+(l-i)*6)
@@ -125,9 +133,11 @@ export function heave(earth,parts,width,rows,X,Z,soil){
      }
      copy((v-j)*w*6,source.count)
      dest.clearUpdateRanges()
-     if(count)dest.addUpdateRange(0,count)
-     dest.needsUpdate=true
-     part.sliced=true;part.remaining=count
+     if(count>start){
+       dest.addUpdateRange(start,count-start)
+       dest.needsUpdate=true
+     }
+     part.remaining=count
    }
  }
  function select(camera,options){

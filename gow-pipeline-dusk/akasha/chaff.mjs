@@ -1,9 +1,11 @@
 // Broken stalks, seed husks and a few fallen petals conform to the static
 // scan. Only the wheel/hoof response is evaluated when the scene moves.
 import * as T from 'three'
+import {sliceBudget,yieldTask} from './loading.mjs'
 const {sin,cos,PI,abs}=Math
 const tau=2*PI
-export function chaff(field,noise,corners,random){
+export async function chaff(field,noise,corners,random){
+ const budget=sliceBudget()
  const p=[],c=[],cells=[],idx=[]
  const R=(a,b)=>a+(b-a)*random()
  function shred(x,z,a,kind,tint,s=1){
@@ -35,7 +37,7 @@ export function chaff(field,noise,corners,random){
     p.push(px,y,pz)
     const wet=T.MathUtils.clamp(.64+(ground+.0021)*27,.13,1)
     const brightness=wet*f*(.93+.126*abs(u))*(.67+.35*t)*(.73+.38*crease)
-    c.push(...tint.map(b=>b*brightness))
+    c.push(tint[0]*brightness,tint[1]*brightness,tint[2]*brightness)
     cells.push(...corners(px,pz))
     if(j&&k)idx.push(v-steps-2,v-1,v-steps-1,v-steps-1,v-1,v)
    }
@@ -44,6 +46,7 @@ export function chaff(field,noise,corners,random){
  }
  const palettes=[[.202,.116,.037],[.169,.079,.023],[.099,.073,.038],[.051,.036,.013],[.293,.201,.081],[.191,.166,.099],[.116,.069,.031]]
  for(let j=0;j<487;j++){
+  if((j&15)===0&&budget())await yieldTask()
   const x=R(-6.24,6.21),z=R(-9.37,4.21)
   const flow=noise(x,z)
   const a=R(-1.62,-.068)+flow[2]*1.64

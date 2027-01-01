@@ -22,9 +22,27 @@ function unpack(k){
  const b=gunzipSync(readFileSync('assets/Akasha/'+k+'.bin'))
  return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)
 }
-const lib=decodeRetinue(unpack('Retinue'))
-const herds=decodeRetinue(unpack('Yutha'))
+function verifyLibrary(name){
+ const data=unpack(name)
+ const offset=new DataView(data).getUint32(0,true)
+ const lib=decodeRetinue(data)
+ for(const e of lib)for(const [level,row] of e.levels.entries()){
+   if(row.maps)continue
+   for(const [key,field] of [['rest','aRest'],['local','aPattern']]){
+     const [start,count]=row[key]
+     const bits=new Uint16Array(data,offset+start,count)
+     const values=e.geometry[level].attributes[field].array
+     if(typeof Float16Array!=='undefined')assert.equal(values.buffer,data)
+     assert.equal(values.length,count)
+     for(let i=0;i<count;i++)assert.equal(values[i],T.DataUtils.fromHalfFloat(bits[i]))
+   }
+ }
+ return lib
+}
+const lib=verifyLibrary('Retinue')
+const herds=verifyLibrary('Yutha')
 const uniforms=retinue(lib,{textures:new Set()},null,()=>{},herds)
+const positions=new Map()
 function formation(root,name,g,m,list){
  const o=new T.InstancedMesh(g??new T.BoxGeometry(),m??new T.MeshBasicMaterial(),list.length)
  const p=new T.Object3D()
@@ -32,6 +50,7 @@ function formation(root,name,g,m,list){
    p.position.set(x,y,z);p.rotation.y=yaw;p.scale.setScalar(size);p.updateMatrix()
    o.setMatrixAt(i,p.matrix)
  })
+ if(name.startsWith('Lances'))positions.set(o,list)
  o.computeBoundingSphere();o.name=name;root.add(o)
 }
 const array=spiral(scene,ground,{formation,distant:uniforms.distant,mounted:uniforms.mounted})
@@ -111,7 +130,7 @@ assert.equal(n,25085)
 await MeshoptDecoder.ready
 const grove=new T.Group()
 scene.add(grove)
-windbreak(grove,ground,sun,{value:0},null,null,()=>{},new T.DirectionalLight(),new T.Texture(),decodeTrunks(unpack('Banyan')),new T.Texture())
+await windbreak(grove,ground,sun,{value:0},null,null,()=>{},new T.DirectionalLight(),new T.Texture(),decodeTrunks(unpack('Banyan')),new T.Texture())
 const draw=visibility(scene,sun)
 const routes=breach({root:scene},ground)
 const camera=new T.PerspectiveCamera(44,16/9,.075,2600),vp=new T.Matrix4(),frustum=new T.Frustum()
@@ -167,6 +186,46 @@ function inspect(pos,target,h,all=false){
    draw({render,getRenderTarget:()=>({height})},camera,{},secondary)
  }
  views.push({pos,counts})
+}
+// Track the original soldier by his fitted position, including a rerouted
+// road. Rotate the combat camera through a full turn. Every retained slot
+// must keep the correct pose phase even when another camera needs all rows.
+{
+ const front=new Set()
+ for(const o of sources){
+   const a=o.instanceMatrix.array
+   positions.get(o).forEach(({ring,row},i)=>{
+     if(row<[2,2,1,1,0,0,0][ring])front.add(key(a.subarray(16*i,16*i+16)))
+   })
+ }
+ function sample(options){
+   const visible=new Map()
+   draw({getRenderTarget:()=>({height:918}),render(){
+     scene.traverseVisible(o=>{
+       if(o.userData.tier==null)return
+       const a=o.instanceMatrix.array
+       for(let i=0;i<o.count;i++){
+         const p=a.subarray(i*16,i*16+16)
+         visible.set(key(p),o.geometry.attributes.aCompany.getY(i))
+       }
+     })
+   }},camera,options)
+   return visible
+ }
+ let full=0,reduced=0
+ for(let j=0;j<12;j++){
+   const yaw=j*Math.PI/6
+   camera.position.set(0,1.65,2)
+   camera.lookAt(50*Math.sin(yaw),1.4,-50*Math.cos(yaw))
+   camera.updateMatrixWorld()
+   const all=sample({}),arena=sample({innerArena:true})
+   assert.deepEqual(arena,new Map([...all].filter(([id])=>front.has(id))))
+   assert(arena.size>0&&arena.size<all.size*.25,'Unexpected crowd density')
+   assert.deepEqual(sample({innerArena:true,rankLevel:2}),all,'Forced detail lost ranks')
+   assert.deepEqual(sample({}),all,'The arena changed the next camera')
+   full+=all.size;reduced+=arena.size
+ }
+ console.log('Arena infantry across twelve views',reduced,'of',full)
 }
 const at=sources[2].instanceMatrix.array
 inspect([at[12]+2,at[13]+1.35,at[14]+1],[at[12],at[13]+1.3,at[14]],1080)

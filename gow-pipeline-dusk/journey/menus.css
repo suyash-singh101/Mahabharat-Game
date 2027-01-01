@@ -8,19 +8,24 @@ body,#screen,#field,#loader,#menus{position:absolute;inset:0;width:100%;height:1
 button{font:inherit;color:inherit;padding:0;margin:0;border:none;background:none;text-align:inherit;cursor:pointer;pointer-events:auto;touch-action:manipulation}
 button:focus-visible{outline:1px solid #f9cb83;outline-offset:4px}
 kbd{display:inline-flex;align-items:center;justify-content:center;font:650 .94em/1.15 var(--text);letter-spacing:.05em;min-width:1.7em;padding:.15em .47em .21em;color:#ffebc9;background:#25160fe3;border:1px solid #cca772aa;border-radius:.29em;text-transform:none;white-space:pre}
-#loader{z-index:26;background:#160f0d url('/journey/field.jpg') 67% 50%/cover no-repeat}
+/* The first title uses a full-resolution frame of the campaign camera.
+   Returning to the menu in a running battle keeps the live camera. */
+.at-title #screen,#loader{background:#160f0d url('/journey/title.webp') 72% 50%/cover no-repeat}
+.at-title #field{visibility:hidden}
+#loader[hidden]{display:none}
+#loader{z-index:26}
 #loader::before,#menus .veil{position:fixed;content:'';inset:0;z-index:-1;background:linear-gradient(90deg,#080709f7 0%,#0a0608cd 17%,#10090bc2 30%,#110b0c8c 44%,#0e070a00 68%),linear-gradient(0deg,#070507db,transparent 31%,transparent 82%,#09060940)}
 #loader::before{z-index:0;background:linear-gradient(90deg,#070509fa,#09080ddd 29%,#0e0809e6 100%)}
 #loader .wait{position:absolute;left:50%;top:49%;width:min(450px,78vw);transform:translate(-50%,-50%);text-align:center;letter-spacing:.14em;color:var(--biscuit);font:550 var(--fine) var(--titles)}
-#loader .wait svg{display:block;margin:0 auto 3vh;width:clamp(80px,min(20vw,18vh),160px);color:#ffd287;animation:spinner 32s linear infinite;filter:drop-shadow(0 0 17px #df863888)}
+#loader .wait svg{display:block;margin:0 auto 3vh;width:clamp(80px,min(20vw,18vh),160px);color:#ffd287;animation:spinner 24s linear infinite;will-change:transform;filter:drop-shadow(0 0 17px #df863888)}
 #loader .wait h1{margin:0;font:600 clamp(23px,min(6.6vw,5.4vh),54px) var(--titles);letter-spacing:.04em;color:var(--pale)}
-#loader .wait p{margin:0}
+#loader .wait p{margin:0;font-size:clamp(14px,1.7vh,18px);min-height:2.5em}
 #loader progress{appearance:none;-webkit-appearance:none;border:0;background:#9e672955;width:75%;height:2px;margin:3vh 0 2vh}
 #loader progress::-webkit-progress-bar{background:transparent}
-#loader progress::-webkit-progress-value{background:#ffcf7e;box-shadow:0 0 11px #ea7f23;transition:width 1s}
+#loader progress::-webkit-progress-value{background:#ffcf7e;box-shadow:0 0 11px #ea7f23;transition:width .32s ease-out}
 #loader progress::-moz-progress-bar{background:#ffcf7e}
 #loader button{display:block;margin:3vh auto;padding:8px 16px;border-block:1px solid var(--copper)}
-#loader.finished{opacity:0;transition:opacity .48s;pointer-events:none}
+#loader.finished{opacity:0;transition:opacity .27s;pointer-events:none}
 @keyframes spinner{to{transform:rotate(360deg)}}
 #menus{z-index:12;isolation:isolate;pointer-events:auto;display:grid;place-items:center;text-align:center;touch-action:pan-y;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#c79653aa transparent}
 #menus .doors,#menus .rest,#menus .page{animation:reveal .25s ease-out both;position:relative;max-width:100%;margin:auto}
@@ -57,7 +62,8 @@ kbd{display:inline-flex;align-items:center;justify-content:center;font:650 .94em
 #menus:is([data-page=settings],[data-page=controls],[data-page=theatre]) .veil{background:linear-gradient(#110c0cf4,#211410eb 50%,#0e0a09f2);backdrop-filter:blur(15px)}
 #menus[data-page=end],#menus[data-page=record]{background:radial-gradient(ellipse at 50% -19%,#3c2419,#0a090b 61%)}
 #menus[data-page=end] .veil,#menus[data-page=record] .veil{display:none}
-#menus .rest{width:min(590px,79vw);padding-block:7vh}
+/* The gradient's paint box must grow with the Cinzel heading on tall displays. */
+#menus .rest{width:min(max(590px,60vh),79vw);padding-block:7vh}
 #menus header>span{display:block;font:620 max(var(--fine),1.68vh) var(--titles);letter-spacing:.22em;color:var(--gold);text-transform:uppercase}
 #menus header h1{font-size:min(6.1vw,8.16vh);letter-spacing:.018em}
 #menus .rest nav{padding-top:2.89vh}

@@ -1,10 +1,37 @@
-import {locate} from './crossing.mjs'
+import {crossing,locate} from './crossing.mjs'
 // Run from gow-pipeline-dusk. Advance the same button presses and physics
 // clock at two different presentation rates, then check actual posed vertices
 // after recoil, secondary motion, and the frame's final skinning transforms.
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {rehearsal} from './rehearsal.mjs'
+
+// Both joint boxes are outside the blade, on opposite sides. Their
+// weighted triangle crosses the middle of the sweep. Check a partial
+// draw as well as a moving patch that enters after the bounds are built.
+{
+ const prop=new T.Mesh(),surface=new T.SkinnedMesh(),g=surface.geometry
+ prop.name='GoWTalwarMesh_2'
+ prop.geometry.userData.edge=[new T.Vector3(-1,0,.5),new T.Vector3(1,0,.5)]
+ const bones=[new T.Bone(),new T.Bone()]
+ surface.skeleton=new T.Skeleton(bones,bones.map(()=>new T.Matrix4()))
+ bones[0].matrixWorld.makeTranslation(4,0,0)
+ bones[1].matrixWorld.makeTranslation(-4,0,0)
+ const triangle=[-.2,-.1,0,.2,-.1,0,0,.1,0]
+ g.setAttribute('position',new T.Float32BufferAttribute([...triangle,...triangle],3))
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute(Array(6).fill([0,1,0,0]).flat(),4))
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute(Array(3).fill([1,0,0,0]).flat().concat(Array(3).fill([.5,.5,0,0]).flat()),4))
+ g.setIndex([...Array(128).fill([0,1,2]).flat(),3,4,5])
+ const hit=()=>crossing(prop,[surface],new T.Matrix4().makeTranslation(0,0,-1),new T.Vector3())
+ assert.deepEqual(hit().face.ids,[3,4,5])
+ g.setDrawRange(0,384)
+ assert.equal(hit(),undefined)
+ g.userData.dynamicRange=[0,9]
+ assert.equal(hit(),undefined)
+ const p=g.attributes.position
+ for(let i=0;i<3;i++)p.setX(i,p.getX(i)-4)
+ assert.deepEqual(hit().face.ids,[0,1,2])
+}
 const {scene,f,step}=await rehearsal()
 const runs=[]
 let contact=null

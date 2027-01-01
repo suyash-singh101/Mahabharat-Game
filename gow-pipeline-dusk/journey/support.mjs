@@ -16,7 +16,7 @@ export function footingOnGear(world){
  let object=null,base=0
  function update(s){
    const next=['vanguard','chargeLane','rain'].includes(s.id)||s.id==='disarm'&&s.age<7?wheelSite:
-      s.id==='drona'||s.id==='splinter'&&s.age<5.97?maceSite:null
+      s.id==='wheel'||s.id==='splinter'&&s.age<5.97?maceSite:null
    if(next===object)return
    object=next
    if(next)base=soil(next.x,next.z)+(next===wheelSite?.169:.101)
@@ -42,7 +42,11 @@ export function footingOnGear(world){
  }
  function sole(x,z){return top(x,z,feet(x,z),false)}
  function actor(x,z){return top(x,z,soil(x,z),true)}
- sole.revision=()=>feet.revision?.()??0
+ // A lifted wheel or mace changes the support just as a footprint does.
+ sole.revision=()=>3*(feet.revision?.()??0)+(object===wheelSite?1:object===maceSite?2:0)
+ // Never use bare ground as a bound through the dropped wheel or mace.
+ if(feet.ceiling)sole.ceiling=(x,z)=>object&&abs(x-object.x)<=1.39&&abs(z-object.z)<=1.39?
+   Infinity:feet.ceiling(x,z)
  // A high edge is a step, not a steep slope. Ask the knee to take
  // the load instead of rolling the boot sideways onto its stitching.
  function pads(root){

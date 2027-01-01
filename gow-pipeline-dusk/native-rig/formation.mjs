@@ -1,8 +1,9 @@
+import {buildSteps,finishSteps} from '../akasha/loading.mjs'
 // Refit the existing Kaurava wardrobe to the native Einherjar bind pose.
 // Armour sockets have no keyframes. Each is a child of its anatomical joint.
 import * as T from 'three'
 import {shoes} from '../akasha/shoes.mjs'
-import {harness} from '../akasha/harness.mjs'
+import {harnessSteps} from '../akasha/harness.mjs'
 import {subdivide} from '../akasha/curves.mjs'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 const V=(...x)=>new T.Vector3(...x),Q=()=>new T.Quaternion()
@@ -15,7 +16,9 @@ for(const side of ['L','R']){
  }
 }
 
-export function equip(wardrobe,library,index){
+export const equip=(...args)=>finishSteps(equipSteps(...args))
+export const buildEquipment=(...args)=>buildSteps(equipSteps(...args))
+function* equipSteps(wardrobe,library,index){
  const {group,gear,node}=wardrobe
  const lance=node('LanceGrip'),tip=node('SpearTip'),shield=node('ShieldBoss')
  const suits=[]
@@ -96,8 +99,10 @@ export function equip(wardrobe,library,index){
   group.add(suit)
   suit.bind(binding,new T.Matrix4())
  }
+ yield
  shoes(model,index)
- const cloth=harness(group,index,bone,original.material)
+ yield
+ const cloth=yield* harnessSteps(group,index,bone,original.material)
  socket.HandR.add(lance)
  socket.HandL.add(shield)
  group.name=['Vanguard • first rank','Vanguard • guard','Vanguard • captain'][index]

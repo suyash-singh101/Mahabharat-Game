@@ -1,6 +1,6 @@
 // Real button presses for the full fight. Each entry is a separate tap.
 // The scene and the player both run at the viewer's fixed 60 Hz capture rate.
-export const replayInputs=[[50,"j"],[74,"j"],[98,"l"],[236,"k"],[257,"j"],[281,"j"],[305,"j"],[422,"k"],[442,"l"],[473,"j"],[602," "],[640,"l"]]
+export const replayInputs=[[50,"j"],[82,"j"],[127,"l"],[262,"k"],[282,"j"],[321,"j"],[376,"j"],[518," "],[550,"l"],[716,"k"],[741,"l"],[783,"j"]]
 export function pilot(keys){
  const g=window.__GOW__
  function tap(key){

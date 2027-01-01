@@ -18,11 +18,11 @@ export const part=(n,at)=>Array.from({length:n+1},(_,i)=>at(i/n,i))
 export class Carving extends Forge {
  constructor(){super();this.log=null;this.zone=0}
  vertex(p,m,shade=1){
-   const i=this.frames.length
+   const i=this.count*4
    super.vertex(p,m,shade,0)
    if(this.log){
      const [x,y,z]=this.log(...p)
-     this.frames[i]=.001*x;this.frames[i+1]=.001*y;this.frames[i+2]=.001*z
+     this.surface[i]=.001*x;this.surface[i+1]=.001*y;this.surface[i+2]=.001*z
    }
  }
  // A turned solid along a local axis. Its silhouette is the supplied

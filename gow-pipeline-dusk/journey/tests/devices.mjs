@@ -36,7 +36,7 @@ const tap=selector=>page.locator(selector).tap()
 const shot=async name=>{
   if(!OUT)return
   mkdirSync(OUT,{recursive:true})
-  await page.screenshot({type:'jpeg',quality:91,path:OUT+'/'+name+'.jpg'})
+  await page.screenshot({animations:'disabled',type:'jpeg',quality:91,path:OUT+'/'+name+'.jpg'})
 }
 const cue=(id=1)=>pos('.cue',id)
 const down=async()=>finger('Start',[await cue()])
@@ -71,9 +71,17 @@ async function title(){
   assert.equal((await read()).taken.swerve,true)
 }
 
+async function checkDiamond(selector){
+  const diamond=page.locator(selector)
+  assert.equal(await diamond.count(),1,selector)
+  assert.equal(await diamond.textContent(),'','Avoid a font lookup when showing the first hint')
+  assert.equal(await diamond.getAttribute('aria-hidden'),'true')
+  assert((await diamond.boundingBox())?.width>4,selector)
+}
 async function touch(){
   await see('road',3)
-  const stick=await pos('.touch .stick'),draw=await pos('.touch button[data-press=heavy]',2)
+  await checkDiamond('.touch .stick span')
+  const stick=await pos('.touch .stick'),draw=await pos('.touch button[data-press=light]',2)
   stick.x+=23;stick.y+=15
   await finger('Start',[stick]);await play(.12)
   await finger('Start',[stick,draw]);await play(.49)
@@ -84,15 +92,17 @@ async function touch(){
   await finger('End',[stick]);await play(.071)
   await up()
   assert.deepEqual((await read()).ax,[0,0])
-  await see('boarding',1.79)
-  await down();await up()
-  await play(3.22)
-  assert.equal((await read()).cue,'throw')
-  await down();await play(.428);await shot('effort')
-  assert((await read()).held>.387)
-  await play(.97);await up()
-  assert.deepEqual((await read()).taken,{bind:true,throw:true})
-  await see('disarm',7.07)
+  assert.equal(await page.locator('.touch button[data-press=heavy]').isVisible(),false)
+  await see('rain')
+  await shot('spear')
+  await tap('.touch button[data-press=spear]');await play(.38)
+  assert.equal((await read()).action,'spear')
+  await see('wheel')
+  const guard=await pos('.touch button[data-press=guard]')
+  await finger('Start',[guard]);await play(2)
+  assert.equal(await control(()=>s.stored),1)
+  await up()
+  await see('disarm',1.69)
   await control(()=>{
     for(let j=0;j<3*60&&!s.prompt;j++)game.advance(1/60)
     draw(0)
@@ -103,7 +113,7 @@ async function touch(){
   await up();await play(.462)
   assert.equal((await read()).taken.lift,true,'Releasing a finger dropped the key')
   await page.keyboard.up('e')
-  console.log('Title, touch, simultaneous steering and archery, mixed grip and boarding passed.')
+  console.log('Title, touch, simultaneous steering and archery, mixed grip and wheel defence passed.')
 }
 
 async function release(){
@@ -118,7 +128,7 @@ async function release(){
       if(!s.challenge){
         if(d&&d!==last&&dt>0&&dt<.18){tap(d.red?'dodge':'guard');last=d}
         else if(s.time>=next&&!s.freeze&&s.rider?.hp){
-          tap(s.charge>=100?'burst':s.stamina>19?'heavy':'light');next=s.time+.148
+          tap('light');next=s.time+.148
         }
       }
       game.advance(1/60)
@@ -152,6 +162,106 @@ async function release(){
   console.log('Cancelling and resuming a draw and releasing two fingers passed.')
 }
 
+async function mouse(){
+  // The seal can be clicked directly. A mouse click on it must not
+  // impersonate a different button or a keyboard-only dodge.
+  await see('charge')
+  await play(3.96)
+  const shot=await cue()
+  await page.mouse.click(shot.x,shot.y,{button:'right'});await play(.05)
+  assert.equal((await read()).cue,'pennant')
+  await page.mouse.click(shot.x,shot.y)
+  await control(()=>{
+    for(let j=0;j<6*60&&!s.prompt;j++)game.advance(1/60)
+    draw(0)
+  })
+  assert.equal((await read()).taken.pennant,true)
+  const dodge=await cue()
+  await page.mouse.click(dodge.x,dodge.y);await play(.05)
+  assert.equal((await read()).cue,'swerve')
+  assert.equal(await page.locator('.cue .letter').textContent(),'Space')
+  await key('ShiftLeft');await play(.05)
+  assert.equal((await read()).cue,'swerve')
+  await key('Space');await play(.05)
+  assert.equal((await read()).taken.swerve,true)
+  await see('road')
+  await page.mouse.click(440,180,{button:'middle'});await play(.06)
+  assert.equal((await read()).action,undefined)
+  await page.mouse.down({button:'left'});await play(.55)
+  assert.equal((await read()).action,'pierce')
+  await page.mouse.up({button:'left'});await play(.21)
+  assert.equal(await control(()=>s.stats.shots),1)
+  await page.mouse.down({button:'right'});await play(.15)
+  assert.equal((await read()).action,'guard')
+  await key('ShiftRight');await play(.05)
+  assert.equal((await read()).action,'guard')
+  await key('Space');await play(.09)
+  assert.equal((await read()).action,'dodge')
+  assert.equal((await read()).device,'mouse')
+  await page.mouse.up({button:'right'})
+  await see('wheel')
+  await page.mouse.click(412,174);await play(.18)
+  assert.equal((await read()).action,undefined)
+  await page.mouse.down({button:'right'});await play(1.85)
+  assert.equal(await control(()=>s.stored),1)
+  await page.mouse.up({button:'right'})
+  await see('vanguard')
+  await page.mouse.click(410,171,{button:'middle'});await play(.07)
+  const first=await control(()=>s.foe.i)
+  assert.equal(await control(()=>s.locked&&!s.action),true)
+  await page.mouse.wheel(0,120)
+  await page.waitForFunction(i=>window.__CHAKRA__.s.foe.i!==i,first,{timeout:3000})
+  assert.equal(await control(()=>s.locked),true)
+  await page.mouse.click(410,171,{button:'middle'});await play(.04)
+  assert.equal(await control(()=>s.locked),false)
+  await key('ControlLeft');await play(.065)
+  assert.equal(await control(()=>s.action?.heavy),true)
+  await see('vanguard')
+  await page.keyboard.down('AltLeft')
+  await page.keyboard.down('d');await play(.22)
+  const speed=()=>control(()=>Math.hypot(s.hero.vx,s.hero.vz))
+  const walk=await speed()
+  await page.keyboard.up('AltLeft');await play(.22)
+  const normal=await speed()
+  await page.keyboard.down('ShiftLeft');await play(.22)
+  assert.equal((await read()).action,undefined,'Shift should only run')
+  const running=await speed()
+  assert(walk>0&&walk<normal*.65&&running>normal*1.15,JSON.stringify({walk,normal,running}))
+  await page.keyboard.up('ShiftLeft')
+  await page.keyboard.down('Space');await play(.09)
+  assert.equal((await read()).action,'dodge')
+  await play(.82)
+  assert.notEqual((await read()).action,'dodge','Holding Space repeated the dodge')
+  assert(await speed()<normal*1.1,'Holding Space started a sprint')
+  await page.keyboard.up('Space')
+  await page.keyboard.up('d')
+  assert.deepEqual((await read()).ax,[0,0])
+  await see('vanguard')
+  await control(()=>{s.charge=100})
+  await page.mouse.move(95,135)
+  await page.mouse.down({button:'right'});await play(.2)
+  await page.mouse.down({button:'left'});await play(.035)
+  assert.equal((await read()).action,'burst')
+  await page.mouse.up({button:'left'})
+  await page.mouse.up({button:'right'})
+  await see('vanguard')
+  await control(()=>{s.charge=100})
+  await page.keyboard.down('k');await play(.2)
+  await key('j');await play(.035)
+  assert.equal((await read()).action,'burst')
+  await page.keyboard.up('k')
+  await see('vanguard')
+  await control(()=>{s.foe.hp=12;s.foe.guard=0})
+  await play(.052)
+  assert(await control(()=>s.canFinish))
+  await page.mouse.click(95,135);await play(.041)
+  assert.equal((await read()).action,'finish')
+  await see('rain')
+  await key('f');await play(.48)
+  assert.equal((await read()).action,'spear')
+  console.log('Bow, guard, Space dodge, Shift sprint, walk, lock-on, finish, Solar Arc, wheel block and spear passed.')
+}
+
 async function menuCheck(){
   await see('vanguard',1.03)
   await tap('#battle .pause')
@@ -161,6 +271,8 @@ async function menuCheck(){
   await tap('#menus [data-do=back]')
   await tap('#menus [data-do=controls]')
   assert.equal((await read()).menu,'controls')
+  assert.equal((await read()).device,'touch')
+  assert.match(await page.locator('.guide dl').textContent(),/Left pad/)
   await shot('controls')
   await tap('#menus [data-do=back]')
   await tap('#menus [data-do=resume]')
@@ -187,32 +299,54 @@ async function controller(){
   await axis(1,-.9);await axis(1,0)
   assert.equal((await read()).selected,'continue')
   await press(0)
+  await page.waitForFunction(()=>!window.__CHAKRA__.resuming(),null,{timeout:10000})
   assert.equal((await read()).id,'vanguard')
   await control(()=>{window.pad.id='DualSense Wireless Controller (054c)'})
   await axis(1,.9);await axis(1,0)
-  await see('boarding',1.79)
+  await see('road')
   assert.equal((await read()).device,'dual')
-  await press(4);await play(3.14)
-  await button(7,true,.527);await shot('right-trigger')
-  await button(7,false,.073);await button(7,true,.603);await play(.48)
-  await button(7,false)
-  assert.deepEqual((await read()).taken,{bind:true,throw:true})
+  await checkDiamond('#battle .guidance i')
+  await press(7)
+  assert.equal((await read()).action,undefined)
+  await button(5,true,.56)
+  assert.equal((await read()).action,'pierce')
+  await button(5,false);await play(.2)
+  assert.equal(await control(()=>s.stats.shots),1)
+  await see('rain')
+  await press(6);await play(.28)
+  assert.equal((await read()).action,'spear')
   await see('vanguard',1.7)
   await axis(0,.65);await axis(1,-.9)
   await button(4,true,.235)
   assert.equal((await read()).action,'guard')
   await button(4,false);await play(.28)
   await axis(0,0);await axis(1,0)
-  await press(0);await play(.19)
+  await press(1);await play(.19)
   assert.equal((await read()).action,'dodge')
+  await see('disarm',1.69)
+  await play(.17)
+  assert.equal((await read()).cue,'lift')
+  assert.equal(await page.locator('.cue .letter').textContent(),'□')
+  await button(2,true,.79);await button(2,false)
+  assert.equal((await read()).taken.lift,true)
+  await see('vanguard')
+  await control(()=>{s.charge=100})
+  await button(4,true,.21);await press(5)
+  assert.equal((await read()).action,'burst')
+  await button(4,false)
   await see('six',3.06)
+  await press(11)
+  assert.equal(await control(()=>s.locked),true)
   const get=()=>control(()=>s.rider.i)
   const first=await get()
   await axis(2,-.95)
   assert.notEqual(await get(),first)
   await axis(2,0);await axis(2,.95)
   assert.equal(await get(),first)
-  await axis(2,0);await axis(0,.85)
+  await axis(2,0)
+  await press(11)
+  assert.equal(await control(()=>s.locked),false)
+  await axis(0,.85)
   const pulses=await control(()=>window.pulses)
   assert(pulses.length>=3&&pulses.every(p=>p.strongMagnitude<=1&&p.weakMagnitude<=1))
   await control(()=>{window.unplug=true;advance(.012)})
@@ -220,6 +354,63 @@ async function controller(){
   assert.deepEqual((await read()).ax,[0,0])
   await shot('disconnected')
   console.log('Controller navigation, two layouts, triggers, aim, vibration events and disconnect passed.')
+}
+
+async function checkpoint(){
+  const results=await page.evaluate(async()=>{
+    const a=window.__CHAKRA__,{s,menu}=a
+    a.account.record({version:1,id:'crossfire',time:26.81469,meters:324.462,lane:0,charge:100,hp:72,
+      hero:{x:0,z:0,yaw:Math.PI},elapsed:29.575,heading:Math.PI,stored:0,advantage:false})
+    a.title()
+    const results=[]
+    for(const cmd of ['continue','retry']){
+      if(cmd==='retry')menu.dispatch('pause')
+      const at=performance.now()
+      let completed=false,ticks=0
+      const old=a.world.drawCheckpoint
+      a.world.drawCheckpoint=async(...args)=>{
+        const result=await old(...args)
+        completed=true
+        return result
+      }
+      try{
+        menu.dispatch(cmd)
+        // Keep feeding browser frames until the renderer has the new
+        // view. The first input after the handoff must advance normally.
+        while(performance.now()-at<10000){
+          a.advance(1/60)
+          ticks++
+          if(s.age>0)break
+          await new Promise(requestAnimationFrame)
+        }
+        results.push({completed,ticks,id:s.id,age:s.age,hp:s.hp,retries:s.stats.retries})
+      }finally{a.world.drawCheckpoint=old}
+    }
+    return results
+  })
+  for(const [i,r] of results.entries()){
+    assert.ok(r.completed&&r.ticks>1)
+    assert.equal(r.id,'crossfire')
+    assert.equal(r.retries,i)
+    assert.equal(r.hp,i===0?72:90)
+    assert.ok(Math.abs(r.age-1/60)<1e-6,'Battle advanced while restoring a checkpoint')
+  }
+  console.log('Continue and Retry held the battle clock until the checkpoint rendered')
+}
+async function recordLayout(){
+  await page.evaluate(()=>window.__CHAKRA__.menu.show('end'))
+  for(const [width,height] of [[1920,1300],[2560,1440],[390,844],[844,390]]){
+    await page.setViewportSize({width,height})
+    const fit=await page.locator('.result header h1').evaluate(async title=>{
+      await document.fonts.ready
+      const range=document.createRange()
+      range.selectNodeContents(title)
+      const text=range.getBoundingClientRect(),box=title.getBoundingClientRect()
+      // The gradient only paints inside the heading's own rectangle.
+      return title.textContent==='Abhimanyu'&&text.left>=box.left-1&&text.right<=box.right+1
+    })
+    assert.ok(fit,'Battle record crops Abhimanyu at '+width+' × '+height)
+  }
 }
 
 try{
@@ -235,8 +426,11 @@ try{
   await title()
   await touch()
   await release()
+  await mouse()
   await menuCheck()
   await controller()
+  await checkpoint()
+  await recordLayout()
   assert.deepEqual(errors,[])
 }catch(error){
   console.error(error,await read().catch(()=>null),errors)

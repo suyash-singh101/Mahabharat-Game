@@ -1,4 +1,4 @@
-import {settings,sceneById} from './story.mjs'
+import {settings,sceneById,checkpointId} from './story.mjs'
 import {clamp} from './math.mjs'
 
 const settingsKey='kurukshetra.preferences.1'
@@ -26,6 +26,7 @@ export function profile(params){
   const prefs=()=>Object.fromEntries(Object.keys(initial).map(k=>[k,flags[k]]))
   const progress=persist?read(progressKey):null
   const save=progress?.save
+  if(save)save.id=checkpointId(save.id)
   const ok=save?.version===1&&sceneById[save.id]?.checkpoint&&save.hp>=1&&save.hp<=100&&
     [save.elapsed,save.time,save.hp,save.charge,save.meters,save.lane,save.hero?.x,save.hero?.z,save.hero?.yaw].every(Number.isFinite)
   return {

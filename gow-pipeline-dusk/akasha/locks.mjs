@@ -1,3 +1,4 @@
+import {yieldTask,sliceBudget} from './loading.mjs'
 import * as T from 'three'
 import {filaments} from './filaments.mjs'
 const {abs,sin,cos,min,max}=Math
@@ -22,7 +23,7 @@ export function paths(g){
 
 // Piecewise cubic through the original knots. Interpolate motion, normals,
 // colour and the atlas together. Preserve the width and pin at the scalp.
-export function condition(g){
+export async function condition(g){
  const locks=paths(g)
  if(!locks)return
  const rate=3
@@ -31,7 +32,9 @@ export function condition(g){
  const arrays=src.map(a=>new a.array.constructor(a.itemSize*count))
  const tri=new Uint32Array(g.index.count*rate)
  let point=0,k=0
+ const budget=sliceBudget()
  for(const lock of locks){
+  if(budget())await yieldTask()
   const {i,width,count}=lock
   const size=(count-1)*rate+1
   for(let j=0;j<size;j++){

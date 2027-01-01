@@ -2,6 +2,21 @@
 // the root in metres. Keep the integral of the strand as the camera recedes.
 import * as T from 'three'
 
+// Keep the live callbacks outside the builder. Capturing its scope pins
+// every JS strand and expression array alongside the finished GPU data.
+function animateFibres(mesh,tex){
+ const m=mesh.material
+ if(tex){
+  m.addEventListener('dispose',()=>tex.dispose())
+  // A saved pose can share this material with a moving soldier.
+  m.onBeforeRender=(renderer,scene,camera,g,o)=>{
+   m.uniforms.shape.value=o.morphTargetInfluences??mesh.morphTargetInfluences
+   m.uniforms.height.value=renderer.getRenderTarget()?.height??renderer.domElement.height
+   m.uniformsNeedUpdate=true
+  }
+ }else mesh.onBeforeRender=renderer=>{m.uniforms.height.value=renderer.getRenderTarget()?.height??renderer.domElement.height}
+}
+
 export function filaments(name,base,shine,owner,rigidRoots=false){
  const points=[],direction=[],measure=[],indices=[],roots=[],deltas=[]
  const nShapes=owner?.morphTargetInfluences?.length??0
@@ -100,19 +115,13 @@ export function filaments(name,base,shine,owner,rigidRoots=false){
    data.set(deltas)
    const tex=new T.DataTexture(data,1024,rows,T.RGBAFormat,T.FloatType)
    tex.needsUpdate=true
-   m.addEventListener('dispose',()=>tex.dispose())
+   animateFibres(mesh,tex)
    mesh.morphTargetInfluences=owner.morphTargetInfluences
    mesh.morphTargetDictionary=owner.morphTargetDictionary
    m.defines={EXPRESSIONS:nShapes}
    if(rigidRoots)m.defines.GROWN=1
    m.uniforms.follicles={value:tex}
    m.uniforms.shape={value:mesh.morphTargetInfluences}
-   // A saved pose can share this material with a moving soldier.
-   m.onBeforeRender=(renderer,scene,camera,g,o)=>{
-    m.uniforms.shape.value=o.morphTargetInfluences??mesh.morphTargetInfluences
-    m.uniforms.height.value=renderer.getRenderTarget()?.height??renderer.domElement.height
-    m.uniformsNeedUpdate=true
-   }
    m.vertexShader=`uniform highp sampler2D follicles;
    uniform float shape[EXPRESSIONS];
    ${roots.length?'attribute float follicle;':''}
@@ -123,7 +132,7 @@ export function filaments(name,base,shine,owner,rigidRoots=false){
      int ix=first+i;
      transformed+=shape[i]*texelFetch(follicles,ivec2(ix&1023,ix>>10),0).xyz;
     }`)
-  }else mesh.onBeforeRender=renderer=>{m.uniforms.height.value=renderer.getRenderTarget()?.height??renderer.domElement.height}
+  }else animateFibres(mesh)
   return mesh
  }
  return {strand,finish}

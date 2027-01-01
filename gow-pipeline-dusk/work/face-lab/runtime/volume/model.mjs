@@ -233,7 +233,7 @@ export function body(code,face,level='live',options={}){
  let dtCarry=0,ready=false,clock=-1,scene
  const chrono={compute:0,motion:0,steps:0,write:0,startup:0,frames:0}
  function reset(){motion.reset();wasm.clear();ready=false;clock=-1;dtCarry=0}
- function advance(p,s,settings={}){
+ function advance(p,s,settings={},hidden=false){
    const now=s.elapsed??s.time??0
    const dt=now-clock
    const jump=!ready||scene!==s.id||dt<0||dt>.212||settings.jump
@@ -252,7 +252,9 @@ export function body(code,face,level='live',options={}){
    if(settings.muscles!=null)for(let j=0;j<48;j++)fControls[j]*=settings.muscles
    evaluate(drive)
    const pose=performance.now()
-   wasm.run(k,1/hz,jump?(settings.relax||16):(settings.sweeps||quality.sweeps),+Boolean(jump))
+   // A hidden cut can settle over the next regular ticks. A visible
+   // discontinuity still needs the full equilibrium solve immediately.
+   wasm.run(k,1/hz,jump&&!hidden?(settings.relax||16):(settings.sweeps||quality.sweeps),+Boolean(jump))
    const done=performance.now()
    for(let i=0;i<n;i++){
      delta[3*i]=points[3*i]-weights[16*i]-baseline[3*i]

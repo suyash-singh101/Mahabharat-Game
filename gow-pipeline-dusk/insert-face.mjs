@@ -1,5 +1,5 @@
 import templates from './front-faces.mjs'
-const bytes=src=>Uint8Array.from(atob(src),c=>c.charCodeAt(0))
+import {decode64 as bytes} from './akasha/bytes.mjs'
 export function insertFace(P,C,I,index,frame){
  const {xyz,rgb,idx}=templates[index],offset=P.length/3
  const pp=new Int16Array(bytes(xyz).buffer),cc=bytes(rgb),ii=new Uint16Array(bytes(idx).buffer)

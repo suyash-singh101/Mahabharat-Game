@@ -1,3 +1,5 @@
+import {yieldTask} from './akasha/loading.mjs'
+import {waitForGPU} from './akasha/warmup.mjs'
 import * as THREE from 'three'
 import {flights} from './akasha/salvo.mjs'
 import {visibility} from './akasha/visibility.mjs'
@@ -14,7 +16,7 @@ import {pyres} from './akasha/agni.mjs'
 import {rainSpray} from './akasha/spray.mjs'
 import {rainMirror,planarWater} from './akasha/mirror.mjs'
 import {reflection} from './akasha/water.mjs'
-import { poses } from './akasha/pose-volume.mjs'
+import { preparePoses } from './akasha/pose-volume.mjs'
 import { voxelLight } from './akasha/voxel.mjs'
 import { darkroom } from './akasha/aperture.mjs'
 import { createTAAPass } from './taa.js'
@@ -44,8 +46,8 @@ const COMPOSITE_FRAG = /* glsl */ `
   uniform vec2 uProjection;
   uniform float uSequence;
   uniform float uContact;
-  ${reflection}
   ${planarWater}
+  ${reflection}
   ${tissueTransport}
   ${indirectResolve}
   float cavity(vec2 uv,float z) {
@@ -88,13 +90,14 @@ const COMPOSITE_FRAG = /* glsl */ `
   void main() {
     vec4 surface=textureLod(tScene,vUv,0.);
     vec3 hdr=surface.rgb;
+    float waveMask=0.;
     if (uFroxelEnabled > 0.5) {
       float rawD = textureLod(tDepth, vUv, 0.0).r;
       float ao=uOcclusion<0.?cavity(vUv,linearDepth(rawD)):1.;
       if(uTransport>.0&&surface.a>1.98&&surface.a<3.01)
         hdr=throughTissue(surface,vUv,linearDepth(rawD));
       float water=clamp((1.-surface.a)*uWaterGain,0.,1.);
-      if(water>.02&&rawD<.9994)hdr=uMirror>.5?rainwater(hdr,water,linearDepth(rawD)):poolReflection(hdr,water,linearDepth(rawD));
+      if(water>.02&&rawD<.9994)hdr=wetSurface(hdr,water,linearDepth(rawD),waveMask);
       hdr *= mix(ao,1.,smoothstep(.43,1.77,dot(hdr,vec3(.2126,.7152,.0722)))*.54);
       if(uOcclusion>=0.)hdr=transport(hdr,surface,linearDepth(rawD));
       bool sky = rawD >= 0.999987;
@@ -112,7 +115,7 @@ const COMPOSITE_FRAG = /* glsl */ `
         hdr = hdr * fog.a + fog.rgb;
       }
     }
-    outHdr = vec4(hdr, 1.0);
+    outHdr = vec4(hdr, 1.-waveMask);
   }
 `
 
@@ -131,7 +134,7 @@ function dimension(value) {
   return Number.isFinite(value) ? Math.max(2, Math.floor(value)) : 2
 }
 
-export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, stage) {
+export async function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, stage) {
   const bufferSize = renderer.getDrawingBufferSize(new THREE.Vector2())
   const cssSize = new THREE.Vector2()
   let dw = dimension(bufferSize.x)
@@ -178,7 +181,7 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
     }
     return sceneRT.samples === 4
   }
-  const foggedRT = new THREE.WebGLRenderTarget(rw, rh, { ...hdrOptions, depthBuffer: false })
+  let foggedRT = new THREE.WebGLRenderTarget(rw, rh, { ...hdrOptions, depthBuffer: false })
   foggedRT.texture.name = 'Scene.Fogged'
 
   const raster = new THREE.Matrix4()
@@ -200,10 +203,14 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
   const fumes=fire&&wakes(fire.locations,fog.uniforms,sceneRT.depthTexture)
   const hearth=fire&&pyres(fire.heat,fire.locations,fog.uniforms,sceneRT.depthTexture)
   const room=transfer(sceneRT)
-  if(stage)stage.poses=poses(scene)
-  stage?.detail?.mount(scene)
+  await yieldTask()
+  if(stage)stage.poses=await preparePoses(scene)
+  await yieldTask()
+  await stage?.detail?.prepare(scene)
+  await yieldTask()
   const drawField=visibility(scene,giBridge.sharedUniforms.uSunDir.value)
-  const cells=stage&&voxelLight(renderer,stage,giBridge)
+  const cells=stage&&await voxelLight(renderer,stage,giBridge)
+  await yieldTask()
   const actors=stage&&motion(scene,stage,drawField)
   const mirror=rainMirror(scene,drawField,giBridge)
   const carriage=cartPlume(stage?.chariotWake,fog.uniforms,froxelFog?.illumination,sceneRT.depthTexture)
@@ -218,7 +225,8 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
       ...fog.uniforms,...mirror.uniforms,
       tReturn:{value:room.texture},uTransfer:{value:0},uOcclusion:{value:0},uCheck:{value:0},
       uProjection:{value:new THREE.Vector2(1,1)},uSequence:{value:0},uContact:{value:1},uTransport:{value:1},
-      uViewUp:{value:new THREE.Vector3()},uWaterGain:{value:1},uFastWater:{value:0},
+      tWaterHeat:{value:fire?.heat??null},uFireWater:{value:0},uPools:giBridge.sharedUniforms.uHearth,
+      uWaterGain:{value:1},uFastWater:{value:0},
       tScene: { value: sceneRT.texture },
       tDepth: { value: sceneRT.depthTexture },
       uInvCurViewProj: { value: invCurViewProj },
@@ -231,7 +239,7 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fogMaterial)
   quad.frustumCulled = false
   screen.add(quad)
-  const taaPass = createTAAPass(rw, rh)
+  const taaPass = createTAAPass(rw, rh, stage?.nativeHero?.root)
   const still=darkroom()
   const shutter=exposureBlur(rw,rh)
   const glass=lens(rw,rh)
@@ -245,6 +253,32 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
     taaPass.resetHistory()
   }
 
+  // The HDR colour and depth pair have many consumers. Keep those
+  // references stable and prepare the two independent post-process
+  // buffers ahead of a likely change, one per frame.
+  let spareFog = null, spareVelocity = null
+  function discardSpare() {
+    spareFog?.dispose()
+    spareVelocity?.dispose()
+    spareFog = spareVelocity = null
+  }
+  function prepareScale(scale) {
+    if (scale === null) return discardSpare()
+    const w = dimension(Math.round(dw * scale)), h = dimension(Math.round(dh * scale))
+    if (Math.abs(scale - renderScale) <= .004) return
+    if (spareFog && (spareFog.width !== w || spareFog.height !== h)) discardSpare()
+    if (!spareFog) {
+      spareFog = new THREE.WebGLRenderTarget(w, h, { ...hdrOptions, depthBuffer: false })
+      spareFog.texture.name = 'Scene.Fogged'
+      renderer.initRenderTarget(spareFog)
+    } else if (!spareVelocity) {
+      spareVelocity = new THREE.WebGLRenderTarget(w, h, { ...hdrOptions, depthBuffer: false,
+        minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
+      spareVelocity.texture.name = 'TAA.Velocity'
+      renderer.initRenderTarget(spareVelocity)
+    }
+  }
+
   function resize(w, h, scale = renderScale) {
     renderer.getDrawingBufferSize(bufferSize)
     renderer.getSize(cssSize)
@@ -254,6 +288,7 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
     const logical = w === cssSize.x && h === cssSize.y
     const scaled = Math.floor(w * dpr) === bufferSize.x && Math.floor(h * dpr) === bufferSize.y
     const useBuffer = physical || logical || scaled || !Number.isFinite(w) || !Number.isFinite(h)
+    const oldWidth = dw, oldHeight = dh
     dw = dimension(useBuffer ? bufferSize.x : w)
     dh = dimension(useBuffer ? bufferSize.y : h)
     renderScale = THREE.MathUtils.clamp(Number.isFinite(scale) ? scale : 1, 0.5, 1)
@@ -263,13 +298,23 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
     // Keep the attached depth image in sync even before the next GPU bind.
     sceneRT.depthTexture.image.width = rw
     sceneRT.depthTexture.image.height = rh
-    foggedRT.setSize(rw, rh)
+    if (spareFog && spareFog.width === rw && spareFog.height === rh) {
+      foggedRT.dispose()
+      foggedRT = spareFog
+      spareFog = null
+    } else {
+      discardSpare()
+      foggedRT.setSize(rw, rh)
+    }
     shutter.resize(dw, dh)
     glass.resize(dw, dh)
     optics.resize(dw, dh)
-    taaPass.resize(dw, dh, rw, rh)
+    taaPass.resize(dw, dh, rw, rh, spareVelocity)
+    spareVelocity = null
     postGrade.resize(dw, dh)
-    resetHistory()
+    // UV motion, eye depth and the resolved image are all in display space.
+    // Preserve the last presented frame on a raster-only scale change.
+    if (dw !== oldWidth || dh !== oldHeight) resetHistory()
   }
 
   function setRenderScale(scale) {
@@ -341,7 +386,7 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
         fogMaterial.uniforms.uCheck.value=toggles?.showBounce??0
         if(fogMaterial.uniforms.uOcclusion.value>=0&&fogMaterial.uniforms.uContact.value>.001)
           room.draw(renderer,camera,fogMaterial.uniforms.uSequence.value,fogMaterial.uniforms.uProjection.value)
-        fogMaterial.uniforms.uViewUp.value.setFromMatrixColumn(camera.matrixWorldInverse,1)
+        fogMaterial.uniforms.uFireWater.value=fire&&toggles?.flame!==false?1:0
         fogMaterial.uniforms.uTransport.value=normToggles.skinSSS?(toggles?.diffusion??1):0
         fogMaterial.uniforms.uWaterGain.value=toggles?.waterReflection===false?0:1
         fogMaterial.uniforms.uFastWater.value=toggles?.fastWater?1:0
@@ -364,7 +409,7 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
       let result
       if(aperture!=null)result=still.integrate(renderer,taaInputTex,dw,dh,aperture)
       else{
-        taaPass.render(renderer, taaInputTex, sceneRT.depthTexture, camera, prevViewProj, frameIndex, { ...normToggles, motionCrowd: toggles?.motionCrowd, motionLite: toggles?.motionLite },
+        taaPass.render(renderer, taaInputTex, sceneRT.depthTexture, camera, prevViewProj, frameIndex, { ...normToggles, waterMask:fogActive, debugVelocity: debugMode==='velocity', motionCrowd: toggles?.motionCrowd, motionLite: toggles?.motionLite },
           toggles?.objectMotion===false?null:actors, raster, time)
         result=taaPass.outputTexture
         if(debugMode==='final'&&normToggles.taa&&lastTaaActive&&normToggles.filmGrade)
@@ -376,7 +421,7 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
         optics.render(renderer,camera,taaInputTex,sceneRT.depthTexture,normToggles):null
       postGrade.setDebugContext({velocityTexture:taaPass.velocityTexture,camera,glare})
       postGrade.render(renderer, result, sceneRT.texture, sceneRT.depthTexture,
-        froxelFog, time, { ...normToggles, lens: toggles?.lens, fastLens: toggles?.fastLens, renderScale, fxaa: toggles?.fxaa }, debugMode)
+        froxelFog, time, { ...normToggles, lens: toggles?.lens, fastLens: toggles?.fastLens, renderScale, fxaa: toggles?.fxaa, taaDepth: aperture == null && normToggles.taa }, debugMode)
       lastFogActive = fogActive
     } catch (error) {
       // A failed presentation may have already advanced the ping-pong pair.
@@ -412,6 +457,7 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
   }
 
   function dispose() {
+    discardSpare()
     sceneRT.dispose()
     sceneRT.depthTexture.dispose()
     foggedRT.dispose()
@@ -437,16 +483,48 @@ export function createGoWComposer(renderer, scene, camera, giBridge, froxelFog, 
     postGrade.dispose()
   }
 
-  function prewarm(view = camera) {
+  async function prewarm(view = camera) {
+    // The field warm-up only sees scene materials. Compile post effects
+    // with their real output colour spaces, without advancing temporal
+    // history, writing the display or allocating full-size targets.
+    const saved = renderer.getRenderTarget()
+    const fullscreen = new THREE.Mesh(quad.geometry, [
+      fogMaterial, ...taaPass.hdrMaterials, ...postGrade.hdrMaterials, ...shutter.hdrMaterials
+    ])
+    try {
+      await froxelFog?.prewarm?.()
+      await renderer.compileAsync(fullscreen, quadCamera)
+      renderer.setRenderTarget(null)
+      await renderer.compileAsync(new THREE.Mesh(quad.geometry, postGrade.displayMat), quadCamera)
+    } finally {
+      renderer.setRenderTarget(saved)
+    }
+    // Prepare the same atmosphere and display transform that the first
+    // field shot will use. Keep the volume uploads out of that first draw.
+    if (scene.userData.print) renderer.initTexture(scene.userData.print)
+    await cloudOfArrows?.prewarm(renderer, view)
+    await waitForGPU(renderer)
+    await fumes?.prewarm(renderer, view)
+    await waitForGPU(renderer)
+    await hearth?.prewarm(renderer, view)
+    await waitForGPU(renderer)
+    await cells?.prewarm()
+    await yieldTask()
     silt?.prewarm?.(renderer, view)
-    spray?.prewarm?.(renderer, view)
-    actors?.prewarm?.(renderer, view)
+    carriage?.prewarm(renderer, view)
+    await waitForGPU(renderer)
+    await spray?.prewarm?.(renderer, view)
+    await waitForGPU(renderer)
+    await actors?.prewarm?.(renderer, view)
+    await waitForGPU(renderer)
     glass?.prewarm?.(renderer)
+    await waitForGPU(renderer)
+    optics.prewarm(renderer, sceneRT.texture, sceneRT.depthTexture)
   }
 
   const cov = new URLSearchParams(globalThis.location?.search).get('coverage')
   if (cov === '4') edgeQuality(4)
   else if (cov === '2') edgeQuality(2)
-  return { render, resize, setRenderScale, resetHistory, getStats, dispose, edgeQuality, prewarm, releaseStill:still.release }
+  return { render, resize, prepareScale, setRenderScale, resetHistory, getStats, dispose, edgeQuality, prewarm, releaseStill:still.release }
 }
 

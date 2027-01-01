@@ -20,6 +20,24 @@ for(const kind of ['parry','block','hurt','slash','heavy','finish','slam','step'
  live(1.3,events)
  assert.deepEqual(counts(),[0,0])
 }
+// Directional live events use the fixed cinder pool. A paused redraw
+// must neither re-energize the cue nor emit a second batch of particles.
+const sparks=root.getObjectByName('Carbon steel • cinders')
+for(const kind of ['slash','parry','block','heavy','finish']){
+ const cue=Object.freeze({time:0,kind,point,direction:new T.Vector3(1,0,0),power:1})
+ const capture=()=>{
+   live(.053,[cue])
+   const {instanceCount:n,attributes}=sparks.geometry
+   assert(n>0&&n<=attributes.energy.count,kind)
+   const result=attributes.energy.array.slice(0,4*n)
+   assert(result.every(Number.isFinite))
+   return result
+ }
+ const first=capture()
+ assert.deepEqual(capture(),first)
+ live(1.3,[cue])
+ assert(!sparks.visible)
+}
 const blade=x=>({base:new T.Vector3(),tip:new T.Vector3(x,1,0)})
 live(0,[],blade(0));live(.02,[],blade(.2))
 assert.deepEqual(counts(),[0,1])

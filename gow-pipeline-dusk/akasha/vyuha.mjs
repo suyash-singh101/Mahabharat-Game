@@ -6,6 +6,7 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {cutSilk} from './silk-cut.mjs'
 export {cutSilk}
 import {settle} from './files.mjs'
+import {finishSteps,buildSteps} from './loading.mjs'
 import {reconcile} from './deployment.mjs'
 import {geometryFor} from '../enemy-line.mjs'
 const {sin,cos,PI,abs,floor,round,min,max}=Math,TAU=2*PI
@@ -189,11 +190,11 @@ export function spiral(parent,soil,{formation,staff,banner,ranks,time,distant,mo
  if(flights)report.bowmen=flights.reduce((k,f)=>k+f.count,0)
  const initial=host.children.find(o=>o.name.startsWith('Lances'))?.instanceMatrix.version
  let seating
- function ground(){
+ function ground(run=finishSteps){
    if(seating)return seating
    const changed=host.children.find(o=>o.name.startsWith('Lances'))?.instanceMatrix.version!==initial
-   seating=settle(host,soil,changed,theta0,pitch,r0)
+   seating=run(settle(host,soil,changed,theta0,pitch,r0))
    return seating
  }
- return {host,report,camps,flights,ground}
+ return {host,report,camps,flights,ground,prepareGround:()=>ground(buildSteps)}
 }

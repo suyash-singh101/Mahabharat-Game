@@ -344,6 +344,7 @@ export function createEffects(root,{contacts=[],ribbon=[],arrows=[],soil,elephan
    }
  }
  const history=Array.from({length:32},sample)
+ const edgeVelocity=V()
  let next=0,length=0,last=-Infinity,tracking=false
  function liveTrail(time,blade){
    if(time<last){length=0;tracking=false}
@@ -355,7 +356,12 @@ export function createEffects(root,{contacts=[],ribbon=[],arrows=[],soil,elephan
        const push=(p,stamp)=>{
          const s=history[next]
          s.base.copy(p.base);s.tip.copy(p.tip);s.time=stamp
-         s.power=clamp(blade.power??1,0,1.85)
+         const prior=history[(next+31)%32]
+         if(length&&stamp>prior.time)edgeVelocity.subVectors(p.tip,prior.tip).multiplyScalar(1/(stamp-prior.time))
+         else edgeVelocity.set(0,0,0)
+         // Fade the strip as the wrist decelerates. Use metres/second so
+         // a 30 Hz display and a 120 Hz display see the same blade.
+         s.power=blade.solar?clamp(blade.power??1,0,1.85):min(1.38,edgeVelocity.length()*.0733)
          s.solar=!!blade.solar
          s.serial=blade.serial
          next=(next+1)%32
@@ -437,6 +443,33 @@ export function createEffects(root,{contacts=[],ribbon=[],arrows=[],soil,elephan
    }
    light.end();dust.end();metal.flush()
  }
+ // Keep the original cue immutable. The simulation reuses it across
+ // redraws, including hitstop. Cache one impact and one ballistic spray.
+ const materialized=new WeakMap()
+ function liveContact(event,blade){
+   if(materialized.has(event))return materialized.get(event)
+   const {kind,direction,point}=event
+   const guard=kind==='parry'||kind==='block'
+   let cue=event
+   if((event.hit||direction)&&(guard||kind==='heavy'||kind==='finish'||kind==='slash')){
+     const hit=event.hit??{
+       steel:guard?.99:kind==='slash'?.36:.74,
+       velocity:guard?direction.clone().multiplyScalar(-10.5).add(V(2.7,-1.3,-.25)):
+         blade&&edgeVelocity.lengthSq()>.25?edgeVelocity.clone():V(.2,-8,2),
+       plane:direction.clone().multiplyScalar(guard?1:-1).add(V(.15,.39,-.17)).normalize()
+     }
+     cue={...event,hit,power:min(1.68,(event.power??1)*(guard?1.36:1.25))}
+   }else if(kind==='step'||kind==='dodge'){
+     let scene=root
+     while(scene.parent)scene=scene.parent
+     const spray=scene.userData.spray
+     const wet=spray?.bursts.some(b=>b.pool>.24&&spray.time-b.start<.28&&
+       (point.x-b.x)**2+(point.z-b.z)**2<.46**2)
+     if(wet)cue={...event,power:(event.power??1)*.35}
+   }
+   materialized.set(event,cue)
+   return cue
+ }
  // Supply the last 1.27s of hit events. A repeated clock value redraws a
  // paused frame without accumulating extra blade points or re-firing effects.
  film.live=({time,camera,events=[],blade=null,bolts=[]})=>{
@@ -451,7 +484,7 @@ export function createEffects(root,{contacts=[],ribbon=[],arrows=[],soil,elephan
      c.copy(point).sub(width);d.copy(point).add(width)
      light.quad(a,b,c,d,2.6,1.6,.73,0,.02,.52)
    }
-   for(let i=events.length-1;i>=max(0,events.length-24);i--)emit(events[i],time,camera)
+   for(let i=events.length-1;i>=max(0,events.length-24);i--)emit(liveContact(events[i],blade),time,camera)
    light.end();dust.end();metal.flush()
  }
  film.reset=()=>{

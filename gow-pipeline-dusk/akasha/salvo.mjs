@@ -3,6 +3,7 @@
 // starts at the animated arrow tip. Include feathering and a metal point
 // in the profile, compensating for the pixel footprint of a thin cylinder.
 import * as T from 'three'
+import {flightSectors} from './flight-sectors.mjs'
 import {FROXEL_SAMPLING_GLSL} from './air.mjs'
 const vertex=/* glsl */`
  attribute vec4 aRelease,aShot;
@@ -83,9 +84,9 @@ export function salvo(source,e,time){
  const add=k=>{
   const a=new T.InstancedBufferAttribute(new Float32Array(4*count),4).setUsage(T.DynamicDrawUsage)
   g.setAttribute(k,a)
-  return a
  }
- const start=add('aRelease'),velocity=add('aShot')
+ add('aRelease');add('aShot')
+ const {start,velocity,rebuild,select}=flightSectors(g)
  g.instanceCount=count
  const uPixel={value:.001}
  const mat=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,
@@ -96,17 +97,15 @@ export function salvo(source,e,time){
  mesh.name='Salvo • '+e.id
  mesh.frustumCulled=false
  mesh.renderOrder=10
- const rect=new T.Vector4()
- mesh.onBeforeRender=(renderer,_,camera)=>{
-   renderer.getCurrentViewport(rect)
-   uPixel.value=2/(rect.w*Math.abs(camera.projectionMatrix.elements[5]))
- }
  const pos=new T.Vector3(),dir=new T.Vector3(),m=new T.Matrix4()
  const now=new Float32Array(count*3).fill(Infinity)
  const phases=source.geometry.attributes.aCompany.array
- const poses=source.instanceMatrix.array
+ const placements=source.instanceMatrix,poses=placements.array
+ let revision=-1
  // Road opening displaces whole files. Only rewrite a launch that moved.
  function place(){
+   if(revision===placements.version)return
+   revision=placements.version
    let changed=false
    for(let i=0,k=0,h=0;i<count;i++,k+=16,h+=3){
     const x=poses[k+12],y=poses[k+13],z=poses[k+14]
@@ -120,10 +119,10 @@ export function salvo(source,e,time){
     start.setXYZW(i,pos.x,pos.y,pos.z,(e.launch.release-offset)/rate)
     velocity.setXYZW(i,dir.x*speed,dir.y*speed,dir.z*speed,e.frameCount/rate)
    }
-   if(changed)velocity.needsUpdate=start.needsUpdate=true
+   if(changed){rebuild();select(null)}
  }
  place()
- return {mesh,place,count}
+ return {mesh,place,count,select}
 }
 
 // Use the depth of the shaft in the suspended dust. The opaque background
@@ -131,15 +130,25 @@ export function salvo(source,e,time){
 export function flights(flocks,fog,depth){
  if(!flocks?.length)return null
  const scene=new T.Scene(),before=new T.Matrix4()
+ const vp=new T.Matrix4(),frustum=new T.Frustum(),rect=new T.Vector4()
  for(const {mesh} of flocks){
    Object.assign(mesh.material.uniforms,fog,{tDepth:{value:depth}})
    scene.add(mesh)
  }
  return {
+  prewarm(renderer,camera){return renderer.compileAsync(scene,camera)},
   draw(renderer,camera,raster,q){
    const strength=q?.arrows??2.61
    if(strength<=0)return
-   for(const {mesh} of flocks)mesh.material.uniforms.uRead.value=strength
+   renderer.getCurrentViewport(rect)
+   const pixel=2/(rect.w*Math.abs(raster.elements[5]))
+   const m=camera.matrixWorld.elements,eye=Math.hypot(m[12],m[13],m[14])
+   frustum.setFromProjectionMatrix(vp.multiplyMatrices(raster,camera.matrixWorldInverse))
+   for(const {mesh,select} of flocks){
+     mesh.material.uniforms.uRead.value=strength
+     mesh.material.uniforms.uPixel.value=pixel
+     select(q?.culling===false?null:frustum,eye,pixel,mesh.material.uniforms.uTime.value)
+   }
    before.copy(camera.projectionMatrix)
    try{
      camera.projectionMatrix.copy(raster)

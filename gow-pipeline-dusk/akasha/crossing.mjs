@@ -10,9 +10,72 @@ const A=V(),B=V(),C=V(),P=V(),bary=V(),weights=V()
 const ray=new T.Ray(),temp=V()
 const box=new T.Box3(),slab=new T.Box3()
 
-// Evaluate only the position channels and a six-plane outcode per vertex.
-// Never allocate an array of vectors for a 200,000-vertex suit.
-function project(o,region){
+// Bound contiguous triangles, never individual corners. A blade can cross
+// a face even when every vertex is outside the swept region. Preserve the
+// original index order so coincident intersections keep their tie break.
+const batches=new WeakMap()
+export function prepareCrossing(g){
+ const {position:p,skinIndex:j,skinWeight:w}=g.attributes
+ const previous=batches.get(g),dynamic=g.userData.dynamicRange
+ if(previous?.index===g.index&&previous.version===g.index.version&&
+    previous.positions===p&&previous.joints===j&&previous.weights===w&&
+    previous.dynamic===dynamic&&(dynamic||previous.pose===p.version))return previous.list
+ const list=skinBlocks(g,g.index.array,384)
+ batches.set(g,{index:g.index,version:g.index.version,positions:p,pose:p.version,joints:j,weights:w,dynamic,list})
+ return list
+}
+export function skinBlocks(g,I,width){
+ const {position:p,skinIndex:j,skinWeight:w}=g.attributes
+ const list=[],dynamic=g.userData.dynamicRange
+ const rest=new T.Box3(),point=V(),bones=new Set()
+ for(let start=0;start<I.length;start+=width){
+   const end=min(start+width,I.length)
+   rest.makeEmpty();bones.clear()
+   let fixed=!!dynamic||p.usage===T.StaticDrawUsage
+   for(let k=start;fixed&&k<end;k++){
+     const i=I[k]
+     if(dynamic&&i*3>=dynamic[0]&&i*3<dynamic[0]+dynamic[1]){fixed=false;break}
+     rest.expandByPoint(point.fromBufferAttribute(p,i))
+     let sum=0
+     for(let slot=0;slot<4;slot++){
+       const weight=w.getComponent(i,slot)
+       if(weight<0){fixed=false;break}
+       if(weight)bones.add(j.getComponent(i,slot))
+       sum+=weight
+     }
+     if(Math.abs(sum-1)>1e-6)fixed=false
+   }
+   list.push({start,end,bones:fixed?[...bones]:null,center:rest.getCenter(V()),half:rest.getSize(V()).multiplyScalar(.5)})
+ }
+ return list
+}
+
+// Linear blend skinning stays inside the convex hull of the joint boxes.
+// Only reject a batch if every joint lies outside the same slab plane.
+// Allow for small weight normalization errors, and always test moving
+// cloth and unconstrained blends with the exact vertex calculation.
+export function outside({bones,center:c,half:h},region,matrices){
+ if(!bones)return false
+ const {min:a,max:b}=region
+ let mask=63
+ for(const joint of bones){
+   const m=matrices[joint].elements
+   const x=m[0]*c.x+m[4]*c.y+m[8]*c.z+m[12]
+   const y=m[1]*c.x+m[5]*c.y+m[9]*c.z+m[13]
+   const z=m[2]*c.x+m[6]*c.y+m[10]*c.z+m[14]
+   const dx=Math.abs(m[0])*h.x+Math.abs(m[4])*h.y+Math.abs(m[8])*h.z
+   const dy=Math.abs(m[1])*h.x+Math.abs(m[5])*h.y+Math.abs(m[9])*h.z
+   const dz=Math.abs(m[2])*h.x+Math.abs(m[6])*h.y+Math.abs(m[10])*h.z
+   const pad=2e-6*(1+max(Math.abs(x)+dx,Math.abs(y)+dy,Math.abs(z)+dz))
+   mask&=(x+dx+pad<a.x?1:x-dx-pad>b.x?2:0)|
+         (y+dy+pad<a.y?4:y-dy-pad>b.y?8:0)|
+         (z+dz+pad<a.z?16:z-dz-pad>b.z?32:0)
+   if(!mask)return false
+ }
+ return true
+}
+
+function projector(o,region){
  const {bones,boneInverses}=o.skeleton
  const {position:p,skinIndex:j,skinWeight:w}=o.geometry.attributes
  if(p.count>flags.length){
@@ -23,7 +86,11 @@ function project(o,region){
    m.multiplyMatrices(inverse,bones[k].matrixWorld).multiply(boneInverses[k]).multiply(o.bindMatrix)
  }
  const {min:a,max:b}=region
- for(let i=0;i<p.count;i++){
+ // A valid outcode has at most three bits set. Reserve 255 for an
+ // unvisited vertex, shared by any number of the surviving triangles.
+ flags.fill(255,0,p.count)
+ return function project(i){
+   if(flags[i]!==255)return flags[i]
    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
    const t=w.getX(i),m=palette[j.getX(i)].elements
    let u=m[0]*x+m[4]*y+m[8]*z+m[12]
@@ -42,6 +109,7 @@ function project(o,region){
    }
    flags[i]=(u<a.x?1:u>b.x?2:0)|(v<a.y?4:v>b.y?8:0)|(r<a.z?16:r>b.z?32:0)
    positions[3*i]=u;positions[3*i+1]=v;positions[3*i+2]=r
+   return flags[i]
  }
 }
 function intersects(a,b,c,d,e){
@@ -55,7 +123,7 @@ export function crossing(prop,surfaces,previous,start){
  if(!blade?.userData.edge)return
  inverse.copy(prop.matrixWorld).invert()
  peel.multiplyMatrices(inverse,previous)
- const strips=[]
+ const strips=[],sections=[]
  const edge=blade.userData.edge
  const before=edge.map(p=>p.clone().applyMatrix4(peel))
  slab.makeEmpty()
@@ -64,6 +132,8 @@ export function crossing(prop,surfaces,previous,start){
    const a=before[k],b=before[k+1],c=edge[k],d=edge[k+1]
    const extent=new T.Box3().setFromPoints([a,b,c,d]).expandByScalar(.000001)
    slab.union(extent)
+   if(k%8===0)sections.push({start:k,end:min(edge.length-1,k+8),box:new T.Box3()})
+   sections.at(-1).box.union(extent)
    strips.push({k,a,b,c,d,extent})
  }
  let first=1.0001,hit
@@ -93,21 +163,29 @@ export function crossing(prop,surfaces,previous,start){
  for(const o of surfaces){
    skin=o
    const g=o.geometry
-   project(o,slab)
+   const project=projector(o,slab)
    const limit=min(g.index.count,g.drawRange.start+g.drawRange.count)
    const I=g.index.array,F=g.attributes.finishFrame
-   for(let j=g.drawRange.start;j<limit;j+=3){
+   for(const range of prepareCrossing(g)){
+    if(range.end<=g.drawRange.start||range.start>=limit||outside(range,slab,palette))continue
+    const end=min(range.end,limit)
+    for(let j=max(g.drawRange.start,range.start);j<end;j+=3){
      i0=I[j];i1=I[j+1];i2=I[j+2]
-     if(flags[i0]&flags[i1]&flags[i2])continue
      if(F?.getW(i0)===18)continue // loose plume fibres
+     if(project(i0)&project(i1)&project(i2))continue
      A.fromArray(positions,3*i0);B.fromArray(positions,3*i1);C.fromArray(positions,3*i2)
      box.min.copy(A).min(B).min(C)
      box.max.copy(A).max(B).max(C)
-     for(const {a,b,c,d,k,extent} of strips){
-       if(!extent.intersectsBox(box))continue
-       patch(a,b,c,k,false)
-       patch(b,c,d,k,true)
+     for(const section of sections){
+       if(!section.box.intersectsBox(box))continue
+       for(let k=section.start;k<section.end;k++){
+         const {a,b,c,d,extent}=strips[k]
+         if(!extent.intersectsBox(box))continue
+         patch(a,b,c,k,false)
+         patch(b,c,d,k,true)
+       }
      }
+    }
    }
  }
  return hit

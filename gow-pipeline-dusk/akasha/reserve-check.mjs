@@ -49,7 +49,7 @@ for(const calls of [[0,0,0],[0,.139,.56],[1.785,4.02,9.75],[0,8,19]]){
   }
  }
 }
-assert(inside>9.23&&outside<18)
+assert(inside>15.32&&outside<18)
 assert(distance>.945**2&&gap>-.001)
 const resources={textures:new Set()},uniforms={advanceLit:{},tAdvance:{}}
 const wake=stampede(files,{height:(x,z)=>.12*Math.sin(.5*x+z),release:()=>({loose:.73})},resources,uniforms)

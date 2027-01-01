@@ -1,8 +1,9 @@
+import {footSpeed} from './combat-controls.mjs'
 import {commit, stride, evadePose, fallFrame, rootStep} from './boss-strides.mjs'
 import {captains} from './boss-roster.mjs'
 import {movementYaw} from './movement.mjs'
 import {keepOnField,openFieldRadius,clearPath} from './journey/arena.mjs'
-import {strokes, chooseStroke, threats} from './boss-moves.mjs'
+import {strokes, chooseStroke, threats, attackEffort, commitEffort} from './boss-moves.mjs'
 
 // Fixed steps make an opening the same length on a 40 or 144 Hz display.
 // s.time drives animation/input. s.elapsed keeps the sparks alive through hitstop.
@@ -139,7 +140,7 @@ export function createBout(index=0) {
     // One intentional follow-up may be committed in the last 145 ms before
     // contact. A defensive input may always replace a buffered attack.
     if (pending && ['guard','dodge'].includes(pending.key) && nextHit) return
-    let expires=nextHit && s.time-a.start>=a.stroke.hit-.145
+    let expires=nextHit && s.time-a.start>=(a.form?a.run+.105:a.stroke.hit-.145)
       ? max(s.time+.145,a.start+a.stroke.link+.025) : s.time+.145
     if (a?.id==='dodge' && s.reply?.kind==='dodge') expires=max(expires,a.start+.33)
     pending={key,expires,pressed:s.time}
@@ -193,9 +194,10 @@ export function createBout(index=0) {
     const prev=now<=linkedUntil ? previous : ''
     const id=chooseStroke(key,prev,pressed-s.lastHit,reply)
     let m=strokes[id]
-    if (m.cost>s.stamina) { cue('Catch your breath'); return }
+    const effort=attackEffort(s,id,reply)
+    if (effort.cost>s.stamina) { cue('Parry or step back to recover'); return }
     if (id==='burst') s.charge=0
-    spend(m.cost)
+    spend(effort.cost)
     s.reply=null
     if (id==='finish') {
       nextAttack=now+2
@@ -203,8 +205,16 @@ export function createBout(index=0) {
       followUp=null
       s.response={kind:'stagger',start:now-.2,until:now+1}
     }
-    const motion=commit(id,m,s.range,boss.archer&&reply,reply)
-    s.action={id,...motion,serial:++serial,start:now,angle,landed:false,connected:false}
+    const motion=commit(id,m,s.range,boss.archer&&reply,reply,0,a??null,age)
+    // Leave one short plant in reserve for a retreat during the winding
+    // cut. The step remains bounded even if the archer keeps backpedalling.
+    if(motion.form){
+      if(effort.cost)lastCost+=motion.stroke.hit-.19
+      motion.measure+=boss.archer?.28:s.range>2.9?0:.841
+      motion.distance=motion.measure
+    }
+    const leverage=commitEffort(s,effort,motion.stroke.link)
+    s.action={id,...motion,leverage,serial:++serial,start:now,angle,landed:false,connected:false}
     m=motion.stroke
     hero.yaw=angle
     emit('swing',{id,hit:m.hit})
@@ -262,19 +272,19 @@ export function createBout(index=0) {
     const guarding=!boss.archer && !vulnerable && !s.broken && !m.slip && s.guard>0 &&
       (!index || armoured || a.id==='thrust')
     const wasUp=s.guard>0
-    if (wasUp) s.guard=max(0,s.guard-m.pressure)
+    if (wasUp) s.guard=max(0,s.guard-Math.round(a.leverage*m.pressure))
     const broken=wasUp && !s.guard
     const blocked=guarding && !broken
     a.blocked=blocked
-    const damage=Math.round(m.damage*(blocked?.24:armoured && !m.slip?.36:1))
+    const damage=Math.round(a.leverage*m.damage*(blocked?.24:armoured && !m.slip?.36:1))
     s.life=max(0,s.life-damage)
     s.chain=t-s.lastHit<1.25?s.chain+1:1
     s.best=max(s.best,s.chain)
     s.total++
     s.lastHit=t
-    previous=m.endChain?'':a.id
+    previous=m.endChain?'':a.form?.shield?'ram':a.id
     linkedUntil=t+.56
-    if (a.id!=='burst') earn(repeat===a.id?3:blocked?6:m.heavy?14:10)
+    if (a.id!=='burst') earn(a.leverage<1||repeat===a.id?3:blocked?6:m.heavy?14:10)
     repeat=a.id
     s.reaction={start:t,kind:blocked?'block':'hit',power:m.heavy?1.34:1,motion:m.motion}
     const kind=!s.life || broken?'finish':blocked?'block':m.heavy?'heavy':'slash'
@@ -343,7 +353,7 @@ export function createBout(index=0) {
       s.defended++
       s.reply={kind:'parry',until:t+.8}
       earn(26)
-      s.stamina=min(100,s.stamina+12)
+      s.stamina=min(100,s.stamina+12);s.exertion=null
       const wasUp=s.guard>0
       s.guard=max(0,s.guard-24)
       stop(.09)
@@ -413,7 +423,7 @@ export function createBout(index=0) {
     if (!a) {
       const dir=moveYaw()
       hero.walk=dir
-      if (dir!=null) advance(hero,dir,tick*2.36)
+      if (dir!=null) advance(hero,dir,tick*footSpeed(keys,2.36))
       hero.yaw=yaw(hero,foe)
       return
     }
@@ -432,7 +442,7 @@ export function createBout(index=0) {
       if (age>=.51) s.action=null
     } else if (a.id==='guard') {
       hero.yaw=yaw(hero,foe)
-      if (!s.guardHeld && age>.335) s.action=null
+      if (!s.guardHeld && age>(s.reply?.kind==='parry'?.54:.335)) s.action=null
     } else {
       if (age<a.stroke.hit-.11) hero.yaw=yaw(hero,foe)
       moveStroke(a,age)

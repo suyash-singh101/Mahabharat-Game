@@ -2,12 +2,13 @@
 // across. Distances on this plane are perpendicular to the solar rays,
 // not distances on the ground. The low sun stretches light along the road.
 import * as T from 'three'
+import {buildSteps,finishSteps} from './loading.mjs'
 const {cos,sin,hypot,sqrt,PI,floor,exp,max,min}=Math
 const {lerp,smoothstep,clamp}=T.MathUtils
 const tx=64,ty=32,tiles=8,border=1,w=tx*tiles,h=ty*tiles
 const W=2*(tx+2*border),H=ty+2*border
 
-function density(){
+function* density(){
  const size=256,n=new Float32Array(size*size)
  let seed=31719
  for(let i=0;i<n.length;i++){
@@ -23,52 +24,64 @@ function density(){
   return lerp(lerp(n[a+l],n[a+r],dx),lerp(n[b+l],n[b+r],dx),dy)
  }
  const a=new Float32Array(w*h),b=new Float32Array(w*h)
- for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-  const u=(i+.5)/w,v=(j+.5)/h
-  const offset=field(u,v,8,4,88)+.55*field(u,v,32,8,36)
-  const x=u+offset*.055,y=v+field(u,v,8,4,4)*.067
-  const mass=field(x,y,4,4,45)+.96*field(x,y,8,4,53)+.643*field(x,y,16,8,73)
-     +.432*field(x,y,32,16,14)+.27*field(x,y,64,32,6)+.15*field(x,y,128,64,67)
-  const thread=field(x+.031*sin(v*2*PI),y,16,8,82)+.72*field(x,y,32,16,41)+.53*field(x,y,64,32,35)+.29*field(x,y,128,64,113)
-  a[i+j*w]=smoothstep(mass,-.125,.211)
-  b[i+j*w]=smoothstep(thread,-.195,.26)
+ for(let j=0;j<h;j++){
+  if(j%8===0)yield
+  for(let i=0;i<w;i++){
+   const u=(i+.5)/w,v=(j+.5)/h
+   const offset=field(u,v,8,4,88)+.55*field(u,v,32,8,36)
+   const x=u+offset*.055,y=v+field(u,v,8,4,4)*.067
+   const mass=field(x,y,4,4,45)+.96*field(x,y,8,4,53)+.643*field(x,y,16,8,73)
+      +.432*field(x,y,32,16,14)+.27*field(x,y,64,32,6)+.15*field(x,y,128,64,67)
+   const thread=field(x+.031*sin(v*2*PI),y,16,8,82)+.72*field(x,y,32,16,41)+.53*field(x,y,64,32,35)+.29*field(x,y,128,64,113)
+   a[i+j*w]=smoothstep(mass,-.125,.211)
+   b[i+j*w]=smoothstep(thread,-.195,.26)
+  }
  }
  // Average transmission over the finite solid angle of the sun after
  // Beer attenuation. Averages of density make the edges much too dark.
+ // Each texel participates in 61 rays. Compute the exact same Beer
+ // factors once per texel, in double precision, before gathering them.
+ const front=Float64Array.from(a,v=>exp(-2.31*v))
+ const rear=Float64Array.from(b,v=>exp(-1.77*v))
  const mask=new Float32Array(w*h*4)
  const rays=Array.from({length:61},(_,k)=>{
   const a=k*2.39996323,r=12.71*sqrt((k+.5)/61)
   return [Math.round(r*sin(a)),Math.round(r*cos(a))]
  })
- for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-  let t=0,s=0
-  for(const [x,y]of rays){
-    const p=((j+y)&(h-1))*w+((i+x)&(w-1))
-    t+=exp(-2.31*a[p])
-    s+=exp(-1.77*b[p])
+ const dx=Int16Array.from(rays,r=>r[0]),dy=Int16Array.from(rays,r=>r[1])
+ for(let j=0;j<h;j++){
+  if(j%8===0)yield
+  for(let i=0;i<w;i++){
+   let t=0,s=0
+   for(let ray=0;ray<rays.length;ray++){
+     const p=((j+dy[ray])&(h-1))*w+((i+dx[ray])&(w-1))
+     t+=front[p]
+     s+=rear[p]
+   }
+   const k=j*w+i
+   mask[k*4]=t/rays.length
+   mask[k*4+1]=s/rays.length
+   mask[k*4+2]=a[k]
+   mask[k*4+3]=b[k]
   }
-  const k=j*w+i
-  mask[k*4]=t/rays.length
-  mask[k*4+1]=s/rays.length
-  mask[k*4+2]=a[k]
-  mask[k*4+3]=b[k]
  }
  return mask
 }
 
+// Integrate the same 61 sun rays while the environment maps download.
+export const prepareShelf=()=>buildSteps(density())
 export function shelf(){
- const pixels=density()
+ const pixels=finishSteps(density())
  return {pixels,w,h}
 }
 
 // Same texture unit as the SH probes. Keep the original probe grid intact.
 // Each weather tile has a one-texel gutter for ordinary bilinear filtering.
-export function packWeather(atlas,solar){
+export function packWeather(atlas,solar,pixels=shelf().pixels){
  const {data,width,height,depth}=atlas.image
  if(width>W||height>H)throw Error('Probe grid too large for weather atlas')
  const planes=depth+tiles*tiles+66
  const tex=new Uint16Array(planes*W*H*4)
- const {pixels}=shelf()
  for(let i=0;i<height*depth;i++){
    tex.set(data.subarray(4*i*width,4*(i+1)*width),4*W*((i%height)+H*floor(i/height)))
  }

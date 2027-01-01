@@ -1,3 +1,4 @@
+import {buildSteps,finishSteps} from './akasha/loading.mjs'
 import {flutter,standardWind,windTextures} from './akasha/flying-silk.mjs'
 import {standards} from './akasha/pataka.mjs'
 import * as THREE from 'three'
@@ -896,27 +897,46 @@ function ensureUVs(geometry) {
     const [a, b] = [0, 1, 2].sort((i, j) => size[j] - size[i])
     const pos = geometry.attributes.position
     const uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2)
-    for (let i = 0; i < pos.count; i++) {
-      uv.setXY(i, (pos.getComponent(i, a) - min[a]) / Math.max(size[a], 1e-5),
-        (pos.getComponent(i, b) - min[b]) / Math.max(size[b], 1e-5))
+    const w = Math.max(size[a], 1e-5), h = Math.max(size[b], 1e-5)
+    if (pos.itemSize === 3 && !pos.normalized && !pos.isInterleavedBufferAttribute && pos.array instanceof Float32Array) {
+      const xyz = pos.array
+      for (let i = 0, j = 0; i < xyz.length; i += 3) {
+        uv.array[j++] = (xyz[i + a] - min[a]) / w
+        uv.array[j++] = (xyz[i + b] - min[b]) / h
+      }
+    } else {
+      for (let i = 0; i < pos.count; i++) {
+        uv.setXY(i, (pos.getComponent(i, a) - min[a]) / w, (pos.getComponent(i, b) - min[b]) / h)
+      }
     }
     geometry.setAttribute('uv', uv)
   }
   if (geometry.attributes.uv && !geometry.attributes.uv1) {
-    geometry.setAttribute('uv1', geometry.attributes.uv.clone())
+    // A fallback coordinate channel has identical static data. Both GL
+    // attribute locations can bind the same buffer. Authored second UVs
+    // stay untouched, and animated coordinates still get their own copy.
+    const uv = geometry.attributes.uv
+    geometry.setAttribute('uv1', uv.usage === THREE.StaticDrawUsage ? uv : uv.clone())
   }
 }
 
-export function upgradeGoWMaterials(root, giBridge, froxelFog, toggles = {}) {
+export const upgradeGoWMaterials = (...args) => finishSteps(materialSteps(...args))
+export const prepareMaterials = (...args) => buildSteps(materialSteps(...args))
+
+function* materialSteps(root, giBridge, froxelFog, toggles = {}) {
   if (arguments.length >= 4) {
     updateMaterialUniforms(live.uGowTime.value, null, toggles, live.uGowFrameIndex.value)
   }
   // Resolve sharing before install changes side, color or the compile hooks.
   // A single anonymous GLB material may serve both armor and hair cards.
   const variants = new Map(), slots = []
+  const objects = []
   root.traverse(obj => {
-    if (!obj.isMesh || !obj.material || obj.userData.portraitPiece) return
+    if (obj.isMesh && obj.material && !obj.userData.portraitPiece) objects.push(obj)
+  })
+  for (const obj of objects) {
     ensureUVs(obj.geometry)
+    yield
     const upgrade = src => {
       if (!src) return src
       const kind = classify(src, obj.name)
@@ -946,9 +966,18 @@ export function upgradeGoWMaterials(root, giBridge, froxelFog, toggles = {}) {
       return material
     }
     obj.material = Array.isArray(obj.material) ? obj.material.map(upgrade) : upgrade(obj.material)
-  })
+  }
+  // Avoid building all four procedural micro maps in the same task
+  // when the first hybrid material asks for its array texture.
+  if (slots.some(row => row.kind === 'hybrid')) {
+    for (const kind of ['skin', 'metal', 'leather', 'cloth']) {
+      lookup(kind, () => microMap(kind))
+      yield
+    }
+  }
   for (const { obj, material, kind } of slots) {
     install(material, kind, giBridge, froxelFog)
+    yield
     const { depth } = installed.get(material)
     if (depth) obj.customDepthMaterial = depth
     if (kind === 'hair' && !obj.userData.legacyHairCard) obj.visible = true

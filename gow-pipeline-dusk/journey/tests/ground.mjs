@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import {game,cast,s,v,isolate} from './field.mjs'
+import {game,cast,s,v,isolate,start} from './field.mjs'
 import {wheelSite,maceSite} from '../blocking.mjs'
 import {clearFires,clearPath} from '../arena.mjs'
 import {scenes} from '../story.mjs'
+import {collapse} from '../../akasha/collapse.mjs'
 import {sites} from '../../akasha/hearths.mjs'
 import {distance,shift,confine} from '../math.mjs'
 
@@ -38,11 +39,11 @@ function stepOver(){
  let worst=0,highest=0
  for(const [id,site,count,offset,across] of [
    ['vanguard',wheelSite,50,25,[-.538,-.313,0,.313,.538]],
-   ['drona',maceSite,46,15,[-1.05,-.8,-.697,-.479,-.277]]
+   ['wheel',maceSite,46,15,[-1.05,-.8,-.697,-.479,-.277]]
  ]){
    for(const walk of [false,true]){
-     const p=isolate(id)
-     Object.assign(p,{x:0,z:3})
+     if(id==='wheel')start(id)
+     else Object.assign(isolate(id),{x:0,z:3})
      const t=s.time
      s.action=null
      let i=0
@@ -116,4 +117,37 @@ function planted(){
  game.title()
  console.log('Eight running and guarded directions passed. Highest average slip',peak.toFixed(3),'m/s.')
 }
-export function groundCheck(){embers();stepOver();planted()}
+// Replay the held end of an accelerated Vanguard fall. The shield and
+// spear are still independent of the bones that support the armour.
+export function restingGuard(){
+ const p=isolate('vanguard',1),f=cast.unit[p.i],guard=cast.guards[p.i]
+ let queries=0,revision=0
+ const soil=()=>0
+ soil.ceiling=()=>{queries++;return Infinity}
+ soil.revision=()=>revision
+ const support=collapse(f,soil)
+ guard.sample(p,s.time)
+ Object.assign(p,{at:s.time,hp:0,clip:'Fall',pushYaw:0})
+ function fit(age){
+   support.reset()
+   guard.sample(p,s.time+age)
+   queries=0
+   support.fit()
+   return f.node('Head').getWorldPosition(v())
+ }
+ fit(.01)
+ const first=fit(1.93)
+ assert(queries>0,'Missing first ground fit')
+ const held=fit(1.99)
+ assert.equal(queries,0,'Repeated contact pass on a held fall')
+ assert(first.distanceTo(held)<1e-8,'Ground fit changed at rest')
+ revision++
+ const lifted=fit(2.03)
+ assert(queries>0&&held.distanceTo(lifted)<1e-8,'Missed terrain revision')
+ p.x+=.12
+ const shifted=fit(2.08)
+ assert(queries>0&&abs(shifted.x-lifted.x-.12)<1e-6,'Missed a moving root')
+ support.reset()
+ game.title()
+}
+export function groundCheck(){embers();stepOver();planted();restingGuard()}

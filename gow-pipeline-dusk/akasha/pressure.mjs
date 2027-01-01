@@ -1,8 +1,9 @@
+import {yieldTask,sliceBudget} from './loading.mjs'
 // Shared, deformable alluvium. Store one world-space pressure image for
 // both vertex displacement and planted-foot IK. Each new stamp touches only
 // a few dozen scanlines. Never synchronise with the GPU during gameplay.
 import * as T from 'three'
-import {surfaceHeight} from './bed.mjs'
+import {surfaceHeight,contactCeiling} from './bed.mjs'
 export const size=3072,span=36,centre=-4
 const px=size/span,byte=1/255
 const {floor,ceil,sin,cos,abs,min,max,pow,round,hypot}=Math
@@ -36,11 +37,51 @@ export function pressure(xs,zs){
  tex.name='Traces of the host'
  tex.needsUpdate=true
  const pending=[],enabled={value:1},freshness={value:1}
- let seeds=[],reset=true,bed,p,base,revision=0
+ let seeds=[],reset=true,initialized=false,bed,p,base,ceiling,revision=0
+ // Keep the original 32 x 32 texels the first time a boot or wheel
+ // touches a tile. Repeated and overlapping prints share one snapshot.
+ const tile=32,side=size/tile
+ const original=new Map(),left=new Uint16Array(size).fill(size),right=new Uint16Array(size)
+ const words=new Uint32Array(pixels.buffer)
+ function remember(x0,z0,x1,z1){
+   for(let z=floor(z0/tile);z<=floor(z1/tile);z++)for(let x=floor(x0/tile);x<=floor(x1/tile);x++){
+     const key=z*side+x
+     if(original.has(key))continue
+     const patch=new Uint32Array(tile*tile)
+     for(let j=0,k=(z*size+x)*tile;j<tile;j++,k+=size)patch.set(words.subarray(k,k+tile),j*tile)
+     original.set(key,patch)
+   }
+ }
+ function undo(){
+   let first=size,last=-1
+   for(const [key,patch] of original){
+     const x=key%side*tile,z=floor(key/side)*tile
+     for(let j=0;j<tile;j++){
+       const row=z+j
+       words.set(patch.subarray(j*tile,(j+1)*tile),row*size+x)
+       left[row]=min(left[row],x)
+       right[row]=max(right[row],x+tile)
+     }
+     first=min(first,z)
+     last=max(last,z+tile-1)
+   }
+   // All neighbours must be restored before recomputing bilinear samples.
+   for(const key of original.keys()){
+     const x=(key%side+.5)*tile/px-span*.5,z=(floor(key/side)+.5)*tile/px+centre-span*.5
+     lift(x,z,(tile*.5+1)/px)
+   }
+   original.clear()
+   for(let j=first;j<=last;j++)if(right[j]){
+     tex.addUpdateRange(4*(j*size+left[j]),4*(right[j]-left[j]))
+     left[j]=size
+     right[j]=0
+   }
+ }
  function fit(attribute){
    base=attribute
    p=attribute.clone()
    bed=surfaceHeight(p,xs.length)
+   ceiling=contactCeiling(p,xs.length)
  }
  function add(x,z,a,kind,power=1){
    if(abs(x)>18.42||abs(z-centre)>18.42)return
@@ -63,14 +104,15 @@ export function pressure(xs,zs){
      p.setY(k,base.getY(k)+imprint(base.getX(k),base.getZ(k)))
    }
  }
- function stamp({x,z,a,kind,power}){
+ function stamp({x,z,a,kind,power},initial=false){
    const r=kind===2?.186:kind?.139:.421
    const x0=max(u(x-r),0),x1=min(u(x+r),size-1)
    const z0=max(v(z-r),0),z1=min(v(z+r),size-1)
    if(x0>x1||z0>z1)return
+   if(!initial)remember(x0,z0,x1,z1)
    const S=sin(a),C=cos(a)
    for(let j=z0;j<=z1;j++){
-     if(!reset)tex.addUpdateRange(4*(j*size+x0),4*(x1-x0+1))
+     if(initialized)tex.addUpdateRange(4*(j*size+x0),4*(x1-x0+1))
      const Z=(j+.5)/px+centre-span*.5
      for(let i=x0;i<=x1;i++){
        const X=(i+.5)/px-span*.5
@@ -117,7 +159,18 @@ export function pressure(xs,zs){
        pixels[k+3]=min(255,max(pixels[k+3],round(cut*tread*255)))
      }
    }
-   if(!reset)lift(x,z,r+.039)
+   if(initialized)lift(x,z,r+.039)
+ }
+ // Paint the sealed wheel tracks once, in order, before a live frame.
+ async function prime(){
+   if(initialized)return
+   const budget=sliceBudget()
+   for(let i=0;i<pending.length;i++){
+     stamp(pending[i],pending[i]===seeds[i])
+     if(budget())await yieldTask()
+   }
+   pending.length=0
+   update(0)
  }
  function update(dt,options){
    const on=options?.groundTrails===false?0:1
@@ -126,22 +179,34 @@ export function pressure(xs,zs){
    freshness.value*=Math.exp(-.055*max(0,dt))
    if(!enabled.value||!(pending.length||reset))return
    revision++
-   if(reset){pixels.fill(0);tex.clearUpdateRanges()}
-   for(const q of pending)stamp(q)
-   if(reset)lift(0,centre,span*.55)
+   if(reset&&initialized)undo()
+   for(let i=0;i<pending.length;i++)stamp(pending[i],!initialized&&pending[i]===seeds[i])
+   if(!initialized){
+     lift(0,centre,span*.55)
+     initialized=true
+     seeds=[]
+   }
    pending.length=0
    tex.needsUpdate=true
    freshness.value=1
    reset=false
  }
- return {fit,enabled,freshness,update,revision:()=>revision,trailUniform:{value:tex},
+ return {fit,enabled,freshness,update,prime,revision:()=>revision,trailUniform:{value:tex},
+  ceiling:(x,z)=>enabled.value&&ceiling?ceiling(x,z,revision):Infinity,
   foot:(x,z,flat)=>enabled.value&&bed?bed(x,z):flat(x,z),
   stampWheelPair(x,z,a=0){
    const dx=cos(a)*.78,dz=sin(a)*.78
    add(x-dx,z-dz,a,0);add(x+dx,z+dz,a,0)
   },
   stampFootstep(x,z){add(x,z,.44*sin(7.73*x+4.13*z),1)},
-  restore(){reset=true;pending.length=0;pending.push(...seeds)},
+  restore(){
+   pending.length=0
+   // A held camera or preview can change rounds before a single heel
+   // lands. Repainting 3072² texels would only recreate the same bed.
+   if(initialized&&!original.size){freshness.value=1;return}
+   reset=true
+   if(!initialized)pending.push(...seeds)
+  },
   seal(){seeds=pending.slice()},
   sole:(x,z,a,power)=>add(x,z,a,2,power),
   dispose(){tex.dispose()}

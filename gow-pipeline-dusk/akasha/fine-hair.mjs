@@ -133,8 +133,8 @@ const fragment=/* glsl */`
    gl_FragColor=vec4(warm.rgb,min(1.,warm.a*box*1.46));
  }`
 
-export function fineHair(sources,crown,bridge,resources){
- const {count,width,data,bands}=groomTable(sources)
+export async function fineHair(sources,crown,bridge,resources){
+ const {count,width,data,bands}=await groomTable(sources)
  const table=new T.DataTexture(data,width,count,T.RGBAFormat,T.HalfFloatType)
  table.needsUpdate=true
  resources.textures.add(table)

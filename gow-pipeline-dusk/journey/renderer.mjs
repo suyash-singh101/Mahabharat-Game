@@ -1,19 +1,27 @@
+import {compactFieldTextures} from '../delivery/surfaces.mjs'
+import {releaseDelivery} from '../delivery/client.mjs'
+import {yieldTask} from '../akasha/loading.mjs'
+import {stageMedia} from '../delivery/client.mjs'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {soldier} from '../combat.mjs'
 import {fitSoldier} from '../grip.mjs'
 import {colourTransform} from '../akasha/display.mjs'
-import {fieldProbe} from '../akasha/probe.mjs'
+import {fieldProbe,bakeFieldProbe} from '../akasha/probe.mjs'
 import {createGIBridge} from '../gi-bridge.js'
 import {createFroxelFog} from '../froxel-fog.js'
 import {createBattlefieldTerrain} from '../terrain.js'
 import {updateMaterialUniforms} from '../materials.js'
 import {createKurukshetraStage} from '../calibration.js'
 import {createGoWComposer} from '../composer.js'
+import {frameBudget} from '../akasha/pacing.mjs'
+import {warmField,waitForGPU,primeCasters} from '../akasha/warmup.mjs'
+import {prepareStorage} from '../akasha/storage.mjs'
 import {sunDetail} from '../akasha/sun.mjs'
 import {diffraction} from '../akasha/glass.mjs'
 import {hostShadows} from '../akasha/horizon.mjs'
-import {ratha} from '../akasha/ratha.mjs'
+import {ratha,roadSources} from '../akasha/ratha.mjs'
+import {bullMaps} from './read-ahead.mjs'
 import {roadClearance,frontRank} from './ranks.mjs'
 import {smooth,mix,clamp} from './math.mjs'
 import {initKTX2,releaseKTX2Workers} from '../akasha/ktx2.mjs'
@@ -62,36 +70,51 @@ export async function battlefield(canvas,options,progress){
    }
  }
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(44,innerWidth/innerHeight,.067,728)
- const size=new T.Vector2()
+ const size=new T.Vector2(),budget=frameBudget()
  const toggles={...Object.fromEntries(features.map(k=>[k,true])),splitPos:.5,exposure:1}
  let gi,composer,frames=0,lastTime=0
  function resize(){
    const w=innerWidth,h=innerHeight
-   const target=options.quality==='ultra'?2136:options.quality==='fast'?1104:1552
+   const target=options.quality==='ultra'?2136:options.quality==='fast'?1104:1920
    const pixelRatio=min(devicePixelRatio,sqrt(target*target*.5625/(w*h)))
    renderer.setPixelRatio(pixelRatio)
    renderer.setSize(w,h,false)
    renderer.getDrawingBufferSize(size)
+   budget.resize(size.x,size.y)
    camera.aspect=w/h;camera.updateProjectionMatrix()
    composer?.resize(size.x,size.y)
  }
  resize()
  addEventListener('resize',resize)
  progress(.04,'Lighting the plain')
- ;[gi,scene.userData.print,scene.userData.psf]=await Promise.all([createGIBridge(renderer,scene),colourTransform(renderer,params),diffraction])
+ const lighting=Promise.all([createGIBridge(renderer,scene),colourTransform(renderer,params),diffraction])
+ stageMedia('Akasha/Ruts.bin','Akasha/Rain.bin','Akasha/Nali.bin')
+ ;[gi,scene.userData.print,scene.userData.psf]=await lighting
  const fog=createFroxelFog(renderer,camera,gi.sunLight,options.quality!=='ultra')
  const terrain=createBattlefieldTerrain(renderer,scene,gi)
+ // Leave the title and film requests alone. Now that the field is
+ // committed, use the time spent building the soil to bring in its rider.
+ stageMedia('Abhimanyu-Grip.glb')
  await terrain.ready
  progress(.19,'Raising the seven rings')
- const stage=await createKurukshetraStage(scene,gi,fog,terrain)
+ const roadAssets=roadSources()
+ const formations=options.managedRecovery?[]:null
+ const stage=await createKurukshetraStage(scene,gi,fog,terrain,{campaignOnly:true,onProgress:progress,roadAssets,formations})
  const {fight}=stage
  const soil=fight.soil
  progress(.57,'Preparing the chariots')
  const [prince,reserve,...wings]=await Promise.all([
-   ...['prince','reserve'].map(role=>ratha(stage.root,soil,gi,role)),
+   ...['prince','reserve'].map(role=>ratha(stage.root,soil,gi,role,roadAssets)),
    ...['Archer-A','Archer-B'].map(name=>bowman(name,stage.root)),
  ])
+ roadAssets.clear()
  const cars=[stage.car,reserve]
+ // The prince and reserve are loaded after the field's storage pass.
+ // Share their identical rest meshes before creating any GPU buffers.
+ progress(.66,'Fitting the chariots')
+ await yieldTask()
+ await prepareStorage(stage.root)
+ const primeBull=bullMaps(renderer,fight)
  // The portrait system runs on the seat's own visibility. Propagate the
  // carrier's state before it evaluates a hidden mahout, archer or driver.
  const seats=[...stage.crew.map(([,o])=>o.group),stage.car.driver.root]
@@ -115,61 +138,47 @@ export async function battlefield(canvas,options,progress){
  if(ground)ground.renderOrder=5
  const sun=gi.sunLight,offset=sun.position.clone().sub(sun.target.position)
  progress(.71,'Drawing the battle lines')
+ await yieldTask()
  roadClearance(stage,soil)
- const outer=hostShadows(scene,renderer,stage,terrain,sun,fog)
- const files=frontRank(stage,soil,camera)
+ await yieldTask()
+ const outer=await hostShadows(scene,renderer,stage,terrain,sun,fog)
+ const files=frontRank(stage,soil,camera,sun)
  const imprint=sunDetail(scene,renderer,stage,sun)
- composer=createGoWComposer(renderer,scene,camera,gi,fog,stage)
+ progress(.75,'Tracing the light')
+ await yieldTask()
+ composer=await createGoWComposer(renderer,scene,camera,gi,fog,stage)
  const reset=()=>composer.resetHistory()
- const bake=()=>{fieldProbe(renderer,scene,stage,gi);reset()}
- async function prewarm(){
-   const names=new Set(['Shattered sun dhal','Vanguard • spear glint','Carbon steel • cinders','Loess','Hot metal','Spear tell','Elephant lane','Spear slam','The closing ring'])
-   const extraRoots=[stage.nativeHero.root,...fight.unit.map(u=>u.group),...fight.foes.map(o=>o.group),prince.cart,reserve.cart,...wings.map(o=>o.group)]
-   const savedVis=[],savedRanges=[],savedCounts=[],seen=new Set()
-   const showChain=o=>{
-     for(let p=o;p;p=p.parent){
-       if(!p.visible&&!seen.has(p)){seen.add(p);savedVis.push(p);p.visible=true}
+ const bake=async()=>{
+   // The probe samples the inner shadow, even before the title is drawn.
+   imprint.draw(camera,toggles)
+   await waitForGPU(renderer)
+   await primeCasters(renderer,scene,camera)
+   await bakeFieldProbe(renderer,scene,stage,gi)
+   gi.update(lastTime,toggles)
+   reset()
+ }
+ async function prewarm(closeUps,report){
+   await warmField(renderer,scene,camera,stage,composer,imprint,toggles,
+     [prince.cart,reserve.cart,...wings.map(o=>o.group)],closeUps,report)
+   primeBull()
+   if(options.managedRecovery){
+     const restore=compactFieldTextures(gi.skyMesh.material.uniforms.tSquall?.value,scene.userData.thermal?.heat)
+     for(const group of formations)await group.compact()
+     venue.restoreTextures=async()=>{
+       try{
+         await restore()
+         for(const group of formations)await group.restore()
+       }finally{releaseDelivery()}
      }
    }
-   for(const r of extraRoots)if(r){
-     showChain(r)
-     r.traverse(o=>{
-       if(!o.visible&&!seen.has(o)){seen.add(o);savedVis.push(o);o.visible=true}
-     })
-   }
-   scene.traverse(o=>{
-     if(!names.has(o.name))return
-     showChain(o)
-     if(o.isMesh&&o.geometry){
-       const g=o.geometry
-       if(g.isInstancedBufferGeometry&&g.instanceCount===0){
-         savedCounts.push([g,g.instanceCount]);g.instanceCount=1
-       }else if(g.drawRange&&g.drawRange.count===0){
-         savedRanges.push([g,g.drawRange.start,g.drawRange.count]);g.setDrawRange(0,3)
-       }
-     }
-   })
-   const tinyRT=new T.WebGLRenderTarget(8,8,{depthBuffer:true,stencilBuffer:false})
-   const savedTarget=renderer.getRenderTarget()
-   try{
-     stage?.detail?.prewarm?.(6)
-     if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
-     else renderer.compile(scene,camera)
-     composer?.prewarm?.(camera)
-     imprint?.draw?.(camera,toggles)
-     renderer.setRenderTarget(tinyRT)
-     renderer.render(scene,camera)
-     releaseKTX2Workers()
-   }finally{
-     renderer.setRenderTarget(savedTarget)
-     tinyRT.dispose()
-     for(const [g,c] of savedCounts)g.instanceCount=c
-     for(const [g,s,c] of savedRanges)g.setDrawRange(s,c)
-     for(const p of savedVis)p.visible=false
-   }
+   releaseDelivery()
+   releaseKTX2Workers()
  }
  function rebuildGpu(){
    contextGeneration++
+   // A pending footprint patch assumes that the previous texture exists.
+   // The new context must upload the complete retained CPU image.
+   terrain.trailTexture.clearUpdateRanges()
    renderer.outputColorSpace=T.SRGBColorSpace
    renderer.toneMapping=T.NoToneMapping
    renderer.shadowMap.enabled=true
@@ -219,24 +228,24 @@ export async function battlefield(canvas,options,progress){
    canvas.addEventListener('webglcontextrestored',()=>{Promise.resolve().then(rebuildGpu)},false)
  }
  resize()
- stage.hero.root.visible=false
  const h=stage.nativeHero.root
  h.visible=true
  const feet=scene.userData.footing??soil
- const venue={stage,prince,wings,cars,camera,renderer,scene,gi,soil,feet,terrain,composer,size,reset,bake,prewarm,rebuildGpu,toggles,resize,render,
+ const venue={stage,prince,wings,cars,camera,renderer,scene,gi,soil,feet,terrain,composer,size,reset,bake,prewarm,primeBull,rebuildGpu,toggles,resize,render,pose,
+   pace(dt){if(options.quality==='balanced')budget.sample(dt,composer.prepareScale)},
    stats:()=>({...composer.getStats(),frames,width:size.x,height:size.y})}
- function render(dt,s){
+ function updateField(dt,s){
    const fast=options.quality==='fast',film=options.quality==='ultra'
    const time=s.mode==='title'?s.elapsed:s.time+s.over
    lastTime=time
    const dark=clamp((s.ring-3)/4)
    const close=s.scene.kind!=='fight'&&s.scene.kind!=='ride'
-   const rain=s.id==='rain'||s.id==='splinter'||s.id==='drona'
+   const rain=s.id==='rain'||s.id==='splinter'||s.id==='wheel'
    const light=s.id==='fall'?smooth(s.age,6.4,13):0
    const near=camera.position.distanceTo(h.position)<6
    Object.assign(toggles,{
-     terrainContact:!fast,objectMotion:film,motionCrowd:film,motionLite:!film,
-     renderScale:film?1:fast?.66:.82,
+     terrainContact:!fast,objectMotion:!fast,motionCrowd:film,motionLite:!film,
+     renderScale:film?1:fast?.66:budget.scale,
      fastShadow:!film,
      fastFroxel:!film,
      fastWater:!film,
@@ -246,19 +255,20 @@ export async function battlefield(canvas,options,progress){
      lens:film,
      shadowMapSize:film?3072:fast?1024:1536,
      retinueMainLod:!film,
+     innerArena:!film&&!s.mounted&&s.mode!=='title',
      grassError:film?.44:fast?1.8:1.4,
      rankError:film?1:fast?3.0:2.4,
      herdError:film?1:fast?3.0:2.4,
      pixelError:film?.676:fast?1.5:1.15,
      bodyError:film?1:fast?4.5:3.8,
-     fieldError:film?1:fast?2.6:2.0,
+     bermDetail:film?1:fast?.4:.59,
+     fieldError:film?1:fast?3.2:2.5,
      shadowError:film?1.18:fast?7:6,
-     motionError:film?1.65:6,
      sunDetail:film&&near,mirror:film,waterReflection:true,
      contact:fast?0:film?1:.95,occlusion:film?1.24:-1,
      exposure:(options.brightness??1)*(1.06-.091*dark+.16*light),
      bounce:5.68+dark*1.32,smoke:fast?.64:1+dark*.22,
-     sand:dark>.54?0xffc08b:0xffdab5,
+     sand:dark>.54?0xffcc9e:0xffe2c9,
      sun:1.72-.29*dark-.22*rain,
      shutter:!film||options.steady?0:s.freeze>0?.041:s.challenge?.shoot?.069:s.mounted||close?.117:.102,
    })
@@ -268,14 +278,49 @@ export async function battlefield(canvas,options,progress){
    }else sun.target.position.set(0,1.28,-4)
    sun.position.copy(sun.target.position).add(offset)
    gi.update(time,toggles)
-   files.update(s)
-   terrain.update(dt,time,toggles,s.scene.kind==='fight'?s:null)
+   files.update(s,toggles)
+   // Keep the state identity across the film handoff. Passing the held
+   // camera copy resets the sash (80 steps) and hem (10) on frame one.
+   const round=s.liveRound??s
+   terrain.update(dt,time,toggles,s.scene.kind==='fight'?round:null)
    crews()
-   stage.update(dt,time,camera,toggles,s)
+   stage.update(dt,time,camera,toggles,round)
+ }
+ function pose(dt,s,preparePortraits){
+   updateField(dt,s)
+   finishPose(s,lastTime,preparePortraits)
+ }
+ function finishPose(s,time,preparePortraits){
    venue.afterPose?.(s)
+   preparePortraits?.(s)
+   if(s.id==='crossfire')primeBull(false)
    updateMaterialUniforms(time,camera,toggles,composer.getStats().frameIndex??frames)
+ }
+ venue.primePose=async (s,active)=>{
+   updateField(0,s)
+   await yieldTask()
+   if(active&&!active())return
+   finishPose(s,lastTime)
+ }
+ // Keep the full cloth settle and all facial work, then submit a
+ // single first frame. No second pose update or extra clock tick.
+ venue.drawCheckpoint=async (s,active)=>{
+   await venue.primePose(s,active)
+   if(!active())return
+   await yieldTask()
+   if(active())submit(0)
+ }
+ function render(dt,s,preparePortraits){
+   pose(dt,s,preparePortraits)
+   submit(dt)
+ }
+ function submit(dt){
    imprint.draw(camera,toggles)
-   composer.render(time,dt,toggles)
+   const buffers=venue.portraitBuffers
+   try{
+     buffers?.begin()
+     composer.render(lastTime,dt,toggles)
+   }finally{buffers?.end()}
    frames++
  }
  return venue

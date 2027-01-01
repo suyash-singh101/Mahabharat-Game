@@ -26,6 +26,8 @@
 #battle button { touch-action:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent }
 #battle.curtain { background:linear-gradient(#10090577,transparent 14%) }
 #battle.curtain #bars { display:none }
+#battle.curtain.preparing #bars { display:grid; animation:none; will-change:opacity }
+#battle.curtain.preparing #combat-keys[hidden] { display:flex!important; will-change:opacity }
 #bars {
  position:absolute; bottom:max(10vh,72px); left:var(--rim); right:var(--rim);
  display:grid; align-items:center;
@@ -57,7 +59,7 @@
 .opponent .bar.thin { margin-left:auto }
 .opponent .bar.thin b { background:#f4c578 }
 .opponent .bar.broken { opacity:0 }
-.vanguard #posture-bar { mask-image:linear-gradient(90deg,#000 0 31.9%,transparent 32% 33.9%,#000 34% 65%,transparent 65.1% 66.9%,#000 67%) }
+.vanguard #posture-bar,#battle.preparing #posture-bar { mask-image:linear-gradient(90deg,#000 0 31.9%,transparent 32% 33.9%,#000 34% 65%,transparent 65.1% 66.9%,#000 67%) }
 #read {
  position:absolute; top:max(4.5vh,21px); left:50%; transform:translateX(-50%); width:max-content; text-align:center;
  font:600 clamp(15px,1.38vw,22px)/1.25 var(--type); color:#ffdc9c; letter-spacing:.08em; padding:8px 3.5em;

@@ -10,11 +10,18 @@ export function footholds(g,layout,depth,floor,plant){
   if(p.getY(j)>.087||base.getY(j)<-.076)continue
   shape.push([p.getX(j),p.getY(j),p.getZ(j)])
  }
+ // Reuse the support samples across all six fits. Thousands of temporary
+ // triples per soldier used to put GC in the middle of the load.
+ const coords=Float64Array.from(shape.flat())
+ const feet=new Float64Array(coords.length)
  const result=[]
  for(const {x,y,z, size,yaw} of layout){
    const c=cos(yaw),s=sin(yaw)
    const sample=(a,b)=>floor(x+(c*a+s*b)*size,z-depth+(c*b-s*a)*size)
-   const feet=shape.map(([u,v,w])=>[u,w,v+(y-sample(u,w))/size])
+   for(let j=0;j<coords.length;j+=3){
+     const u=coords[j],w=coords[j+2]
+     feet[j]=u;feet[j+1]=w;feet[j+2]=coords[j+1]+(y-sample(u,w))/size
+   }
    const d=.31
    let a=(sample(d,0)-sample(-d,0))/(size*2*d)
    let b=(sample(0,d)-sample(0,-d))/(size*2*d)
@@ -22,7 +29,8 @@ export function footholds(g,layout,depth,floor,plant){
    const near=[[0,0,0],[0,0,0]]
    for(let pass=0;pass<6;pass++){
     near[0][2]=near[1][2]=Infinity
-    for(const [u,w,r] of feet){
+    for(let j=0;j<feet.length;j+=3){
+     const u=feet[j],w=feet[j+1],r=feet[j+2]
      const gap=r+a*u+b*w+h
      const k=near[u<0?0:1]
      if(gap<k[2]){k[0]=u;k[1]=w;k[2]=gap}

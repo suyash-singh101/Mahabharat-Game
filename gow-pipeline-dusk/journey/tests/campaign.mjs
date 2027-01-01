@@ -6,6 +6,7 @@ import './route.mjs'
 import './lens.mjs'
 import './movement.mjs'
 import './spacing.mjs'
+import './last-stand.mjs'
 
 const state=s=>[s.id,s.time,s.elapsed,s.hero.x,s.hero.z,s.hero.yaw,s.meters,s.lane,
   s.hp,s.charge,s.weapon,s.stats.hits,s.stats.beats,s.stats.parries,s.stats.dodges]
@@ -20,7 +21,7 @@ function play(skipped){
  let last,prior,release=-1,previousToken=0
  g.start(null,null,true)
  for(let i=0;i<30*720;i++){
-   if(s.mode==='film'){
+   while(s.mode==='film'){
      const c=s.film,stamp=state(s)
      assert.equal(g.finishFilm(previousToken),false)
      if(c.next){
@@ -44,10 +45,10 @@ function play(skipped){
      const e=s.danger,dt=e?.at-s.time
      const ride=s.scene.kind==='ride'
      if(dt>0&&dt<(ride?.214:.168)){
-       if(e!==prior){tap(g,e.red?'dodge':'guard');prior=e}
+       if(e!==prior){tap(g,e.red&&!s.scene.wardOnly?'dodge':'guard');prior=e}
      }else if(s.time>=release&&s.freeze<.01){
-       const heavy=ride?s.stamina>=19:s.chain%3===2
-       tap(g,!ride&&s.canFinish?'finish':s.charge>=100?'burst':heavy?'heavy':'light')
+       const heavy=s.chain%3===2
+       tap(g,ride?'light':s.canFinish?'finish':s.charge>=100?'burst':heavy?'heavy':'light')
        release=s.time+(ride?.153:.166)
      }
    }
@@ -55,7 +56,7 @@ function play(skipped){
  }
  assert.equal(s.mode,'end',s.id)
  assert.deepEqual(visits,scenes.map(o=>o.id))
- assert.deepEqual(cuts.map(x=>x[0]),['opening','gate','order','counsel','silence','lament'])
+ assert.deepEqual(cuts.map(x=>x[0]),['opening','gate','order','counsel','wreck','disarm','silence','stand','lament'])
  return cuts
 }
 
@@ -75,10 +76,7 @@ function exchange({id,beats},success,hz){
  }
  assert.deepEqual(received,beats.map(b=>[b.effect,success||!!b.wait]),id+' at '+hz)
  assert.deepEqual(injuries,beats.filter(b=>!b.wait&&!b.harmless&&!success).map(b=>b.effect))
- if(id==='fall'){
-   assert.equal(s.mode,'film')
-   assert.equal(s.film.id,'lament')
- }else assert.notEqual(id,s.id)
+ assert.notEqual(id,s.id)
  return [s.id,s.weapon,s.hp]
 }
 function verifyExchanges(){
@@ -102,8 +100,37 @@ function recovery(){
  g.start({version:1,id:'duel',time:NaN})
  assert.equal(s.id,'charge')
 }
+function controls(){
+ const g=campaign({study:true}),s=g.s
+ assert(!scenes.some(o=>['boarding','drona','fall','wreck'].includes(o.id)))
+ for(const id of ['road','wheel']){
+   g.start(null,id)
+   s.charge=100
+   for(const key of ['heavy','burst','finish','spear',...(id==='wheel'?['light']:[])]){
+     tap(g,key)
+     g.advance(tick)
+     assert.equal(s.action,null)
+     assert.equal(s.charge,100)
+   }
+ }
+ assert(!s.men.length&&!s.relief.length)
+ const hp=s.hp
+ g.advance(2)
+ assert(s.hp<hp&&s.stored===0)
+ g.press('guard')
+ const events=g.advance(8)
+ assert.equal(events.filter(e=>e.catches).length,3)
+ assert.equal(s.id,'splinter')
+ assert(!events.some(e=>e.type==='wind'||e.type==='swing'))
+ for(const [id,next] of [['wreck','vanguard'],['drona','wheel']]){
+   g.start({...g.checkpoint,id})
+   assert.equal(s.id,next)
+   assert.equal(g.checkpoint.id,next)
+ }
+}
+controls()
 assert.deepEqual(play(false),play(true))
 verifyExchanges()
 recovery()
 checkPass()
-console.log('Campaign passed. All scenes, six film handoffs, retry, success and failure at seven frame rates.')
+console.log('Campaign passed. All scenes, nine film handoffs, retry, success and failure at seven frame rates.')

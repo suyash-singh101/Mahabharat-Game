@@ -1,6 +1,8 @@
+import {gameBytes} from '../delivery/client.mjs'
 // One scalar address per vertex. The same sample supplies color, motion,
 // pole shadows and the exact silhouette in the pond.
 import * as T from 'three'
+import {buildSteps,finishSteps} from './loading.mjs'
 import {cuts,vertices as width} from './silk-cut.mjs'
 export const windTextures={
  tSilkMotion:{value:null},tSilkNormal:{value:null},
@@ -8,7 +10,8 @@ export const windTextures={
 }
 const {min,max,sqrt,round}=Math
 const half=T.DataUtils.toHalfFloat
-export function restoreSilk(bytes){
+export const restoreSilk=bytes=>finishSteps(silkSteps(bytes))
+function* silkSteps(bytes){
  const frames=bytes.length/(width*6)
  if(frames!==180)throw Error('Wrong flag cache or silk cut')
  const size=frames*width
@@ -20,6 +23,7 @@ export function restoreSilk(bytes){
  // indicate a hard crease. Reconstruct it along warp and weft
  // at load, keeping the on-disk cache down to a single position stream.
  for(let f=0;f<frames;f++){
+  if(f%8===0)yield
   const base=f*width
   for(let c=0;c<3;c++){
    let left=0
@@ -68,10 +72,8 @@ export function restoreSilk(bytes){
  return [texture(shape,T.HalfFloatType,'wind'),texture(light,T.UnsignedByteType,'folds')]
 }
 export async function raiseStandards(resources){
- const response=await fetch(T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Vayu.bin'))
- if(!response.ok)throw Error('Could not raise the standards '+response.status)
- const data=new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
- const [shape,light]=restoreSilk(data)
+ const data=new Uint8Array(await gameBytes(T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Vayu.bin'),true))
+ const [shape,light]=await buildSteps(silkSteps(data))
  resources.textures.add(shape);resources.textures.add(light)
  windTextures.tSilkMotion.value=shape
  windTextures.tSilkNormal.value=light

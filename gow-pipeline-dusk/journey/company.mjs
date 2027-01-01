@@ -1,3 +1,6 @@
+import {yieldTask} from '../akasha/loading.mjs'
+import {battleWear} from './wounds.mjs'
+import {spearRack} from './spears.mjs'
 import {strikingAge} from './rebound.mjs'
 import {nearing} from './muster.mjs'
 import {footingOnGear} from './support.mjs'
@@ -5,10 +8,11 @@ import {pairedStroke} from './close-in.mjs'
 import * as T from 'three'
 import {nativeFighter} from '../boss-hero.mjs'
 import {travelling,gait} from '../native-rig/watch.mjs'
+import {parryFrame} from '../native-rig/sword-forms.mjs'
 import {talwar} from '../native-rig/talwar.mjs'
 import {fitGuard} from '../native-rig/guards.mjs'
 import {footing} from '../akasha/plant.mjs'
-import {collapse} from '../akasha/collapse.mjs'
+import {prepareFall} from '../akasha/collapse.mjs'
 import {clearanceHeads} from '../akasha/pole.mjs'
 import {playerBody,handles,turn} from './hold.mjs'
 import {dhanush,gada,chakra} from './weapons.mjs'
@@ -29,7 +33,7 @@ import {evadePose,fallFrame} from '../boss-strides.mjs'
 const {sin,cos,max,min,PI,atan2,abs,hypot}=Math
 const position=o=>o.getWorldPosition(vec())
 const PI2=PI*2
-export function company(world){
+export async function company(world){
  const {stage,scene,cars,prince,soil,camera}=world
  const support=footingOnGear(world),feet=support.sole
  const {fight,nativeHero:actor,root}=stage
@@ -41,12 +45,14 @@ export function company(world){
  const body=playerBody(actor),kit=handles(body)
  const hand=unit[0].group.getObjectByName('Forged pike')
  const material=hand.material
+ await yieldTask()
  const bow=dhanush(player.root,material),wheel=chakra(player.root,prince),mace=gada(player.root,material)
  const sword=talwar(actor,player,body)
  const rider=mounted(kit,player,bow)
  const leverage={wheel:heavyGrip(kit,wheel,true),mace:heavyGrip(kit,mace)}
  const hero=player.root
- const guards=unit.map(f=>fitGuard(f,support.actor,feet))
+ const guards=[]
+ for(const f of unit){await yieldTask();guards.push(fitGuard(f,support.actor,feet))}
  const clearances=new Map()
  function spearClearance(men){
    let mask=0,poles=false
@@ -59,9 +65,17 @@ export function company(world){
    if(!clearances.has(mask))clearances.set(mask,clearanceHeads(actor,unit.filter((_,i)=>mask&(1<<i))))
    return clearances.get(mask)()
  }
- const rivals=unit.map((f,i)=>opponent(f,player.blade,material,support.actor,i,feet))
- const falls=unit.map(f=>collapse(f,feet))
- const boots=[actor,...unit].map(o=>footing(o.model,support.pads(o.group??o.root)))
+ const rivals=[],falls=[],boots=[]
+ for(const [i,f] of unit.entries()){
+   await yieldTask()
+   rivals.push(opponent(f,player.blade,material,support.actor,i,feet))
+   falls.push(await prepareFall(f,feet))
+ }
+ for(const o of [actor,...unit]){
+   await yieldTask()
+   boots.push(footing(o.model,support.pads(o.group??o.root)))
+ }
+ await yieldTask()
  const archers=[foes[3],foes[2]]
  const elephants=foes.slice(4)
  const head=body.head
@@ -70,6 +84,8 @@ export function company(world){
  let id='',at=-1,sceneStart=0
  const view={player,body,kit,hero,face,chest,bow,wheel,mace,sword,leverage,guards,unit,archers,elephants,
    material,actor,foes,world,rivals,reset,pose,look,support,feet:boots,falls,sample}
+ view.wear=battleWear(actor,body,material)
+ const rack=view.rack=spearRack(view,hand)
  const contacts=view.contacts=contactModel(view)
  view.clasp=crossedMaces(view)
  const fallen=view.fallen=fallenFile(world)
@@ -100,11 +116,11 @@ export function company(world){
    }
    fitted=-1
  }
- function reset(keepField=false){
+ function reset(){
    rewind(true)
-   id='';at=sampled=-1;contacts.reset()
+   deferred=0;id='';at=sampled=-1;contacts.reset()
    player.reset();kit.clear()
-   if(!keepField)fallen.reset()
+   fallen.reset()
    fight.effects.reset();view.fx?.reset();view.raid?.reset()
    leverage.mace.reset();leverage.wheel.reset()
    for(const g of guards)g.reset()
@@ -244,7 +260,11 @@ export function company(world){
      if(p.pair&&p.hp){r.pikeRecoil(p,t);o.trace()}
    }
  }
- function onFoot(s){
+ // At 120 Hz contact samples only need live threats. A guard already
+ // falling has left the hit test. Keep his launch and initial blend,
+ // then evaluate the same animation once at the displayed time.
+ let deferred=0,fallAim,fallClear,fallTarget
+ function onFoot(s,contactOnly=false){
    const h=s.hero,t=s.time
    const a=s.action
    const age=a?t-a.start:0
@@ -261,14 +281,21 @@ export function company(world){
    }
    if(s.mode==='loss')player.apply('0200',fallFrame(s.over),'loss',t,.089)
    else if(a?.stroke && age<a.run)apply('1199',age*55,.074)
+   else if(a?.form?.gada&&a.stroke)apply('0569',t*30%200,.09)
    else if(a?.stroke&&blade){
      const active=pairedStroke(a,t)
      sword.strike(active,strikingAge(a,t),min(.088,(active.hit-active.run)*.422),t)
    }else if(a?.id==='guard'&&blade){
      const impact=t-(a.received??-5)
-     const guard={guard:true,cover:a.cover,incoming:a.incoming,parry:!!a.deflected,impact,
+     const guard={guard:true,cover:a.cover,incoming:a.incoming,blade:a.blade&&(impact<.253||age<.314),parry:!!a.deflected,impact,
        walk:h.walk==null?null:h.walk-h.yaw,travel:h.travel}
-     if(impact<.253)apply(a.deflected?'0053':'0056',a.deflected?3.51+impact*9.8:impact*26,.048,guard)
+     // A low jab reaches the belt before the high shield can meet it.
+     // Catch that edge in the low brace and lift it out of line on contact.
+     const low=a.incoming==='sword'&&a.cover==='jab'
+     if(a.lift!=null&&(!low||a.deflected)&&(a.received==null||impact<.392)&&age<a.lift+.416){
+       const frame=low?impact*30:parryFrame(age,a.lift,a.deflected)
+       player.apply('0053',frame,'lift-'+a.serial,t,min(.072,a.lift*.76))
+     }else if(impact<.253)apply(a.deflected?'0053':'0056',a.deflected?3.51+impact*9.8:impact*26,.048,guard)
      else apply('0052',age*30%200,.105,{...guard,impact:10})
    }else if(a?.id==='dodge'){
      const {clip,frame,drift}=evadePose(a,age);apply(clip,frame,.071,{drift})
@@ -278,7 +305,8 @@ export function company(world){
      apply(clip,frame,.114,{drift})
    }else apply('0569',t*30%200)
    const heavy=leverage[s.weapon]
-   if(heavy){
+   if(a?.id==='spear')rack.pose(a,age)
+   else if(heavy){
      const profile=loadProfile(s)
      if(profile.move==='burst'&&s.weapon==='mace'){
        // Local head position at the bottom of the swing. Meet the
@@ -292,7 +320,13 @@ export function company(world){
    const aim=s.weapon==='wheel'?wheel.localToWorld(vec(0,0,.141)):
      s.weapon==='mace'?mace.localToWorld(vec(0,.19,0)):player.disc()
    const exposed=chest(),clear=spearClearance(s.men)
-   for(const p of s.men)soldier(s,p,exposed,clear,aim)
+   deferred=0
+   for(const p of s.men){
+     if(contactOnly&&!p.hp&&p!==s.foe&&p.clip==='Fall'&&t-p.at>.24){
+       deferred|=1<<p.i
+       fallAim=aim;fallClear=clear;fallTarget=exposed
+     }else soldier(s,p,exposed,clear,aim)
+   }
    contacts.record(s)
    view.fx?.sample(s)
    sampled=t;lastAction=a
@@ -305,6 +339,7 @@ export function company(world){
  function precise(s){
    const a=s.action,t=s.time
    if(id!==s.id||t<sampled||t-sampled>=1/30-1e-7||a!==lastAction)return true
+   if(a?.id==='spear'||s.spears.some(p=>p.flight&&!p.flight.landed))return true
    if(a?.stroke){
      if(a.id==='burst'&&t-a.start>=a.run)return true
      if(a.run&&t-a.start>=a.run&&sampled-a.start<a.run)return true
@@ -324,7 +359,7 @@ export function company(world){
    if(fitted>=0)rewind()
    when(s)
    at=s.time
-   onFoot(s)
+   onFoot(s,true)
  }
  function finishFoot(s){
    const same=fitted===s.time
@@ -333,6 +368,7 @@ export function company(world){
    viewArea.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
    for(const p of s.men){
      const f=unit[p.i]
+     if(deferred&(1<<p.i))soldier(s,p,fallTarget,fallClear,fallAim)
      f.group.visible=true
      const late=!p.hp&&!s.scene.final&&s.time-p.at>=1.362
      if(settled[p.i]||!late&&s.age>.21&&!inView(p))continue
@@ -343,27 +379,33 @@ export function company(world){
      const dx=p.x-camPos.x,dz=p.z-camPos.z
      const farNonFocus=p.hp>0&&p!==s.foe&&dx*dx+dz*dz>25
      if(!farNonFocus||((footFrame+p.i)&1)===0)f.cloth(s.elapsed,feet)
-     if(late)fallen.record(p,f.group)
+     // The next cut clears the field. Only a guard giving up his rig
+     // to a reinforcement needs a second, frozen copy in this battle.
+     if(late&&(s.id!=='kalikeya'||s.relief.some(q=>q.i===p.i)))fallen.record(p,f.group)
      if(!p.hp&&s.time-p.at>2.75&&p.push<.02){
        settled[p.i]={revision:feet.revision?.()??0}
        f.group.userData.sleeping=true
      }
    }
+   deferred=0
    if(!same)boots[0]?.fit()
    fitted=s.time
  }
  function pose(s,dt,events=[]){
    when(s)
-   fallen.update(s)
+   view.wear.update(s)
    if(fitted!==s.time||s.mode!=='play'||s.scene.kind!=='fight')rewind()
    at=s.time
    for(const o of [...foes,...unit])o.group.visible=false
    for(const car of cars)car.cart.visible=false
    prince.cart.visible=false
-   stage.hero.root.visible=false;hero.visible=true
+   if(stage.hero)stage.hero.root.visible=false
+   hero.visible=true
    player.blade.visible=player.shield.visible=s.weapon==='sword'
    bow.root.visible=s.weapon==='bow'
+   if(s.action?.id==='spear')player.blade.visible=false
    wheel.visible=s.weapon==='wheel';mace.visible=s.weapon==='mace'
+   if(s.action?.id==='spear')mace.visible=false
    if(s.mounted)ride(s,events)
    else {
      view.raid?.before(s)
@@ -382,6 +424,7 @@ export function company(world){
      else if(sampled!==s.time||s.mode==='loss')onFoot(s)
      finishFoot(s)
    }
+   rack.show(s)
    if(s.scene.kind==='scene'){
      const men=nearing(s)
      if(!men)return
@@ -394,6 +437,9 @@ export function company(world){
    }
  }
  function look(s){
+   // The lens has now moved to this frame's position.
+   fallen.update(s)
+   if(s.spears?.length)rack.clearSight(s,camera)
    const a=s.action
    const effort=a?.hit?1-smooth(abs(s.time-a.start-a.hit),.036,.32):s.bow*.43
    const impact=s.impact?s.impact.power*(1-smooth(s.elapsed-s.impact.at,.043,.254)):0

@@ -16,7 +16,7 @@ export function rainMirror(scene,drawField,giBridge){
  const stream=scene.userData.waves
  const uniforms={
   tPlane:{value:target.texture},tPlaneZ:{value:target.depthTexture},uMirror:{value:0},uWaterLevel:{value:0},
-  uPondTime:{value:0},uPlaneView:{value:new T.Matrix3()},uWaveGain:{value:1},
+  uPondTime:{value:0},uWaterView:{value:new T.Matrix3()},uPlaneView:{value:new T.Matrix3()},uWaveGain:{value:1},
   uMirrorVP:{value:new T.Matrix4()},uMirrorReproject:{value:0},uEyeForward:{value:new T.Vector3(0,0,-1)},
   uWakes:stream?.uWakes??{value:Array.from({length:8},()=>new T.Vector4(0,0,8,0))},
   uWetSteps:stream?.uWetSteps??{value:0}
@@ -27,6 +27,12 @@ export function rainMirror(scene,drawField,giBridge){
  function reset(){valid=false;parity=0}
  function draw(renderer,eye,raster,w,h,clock,options){
   uniforms.uMirror.value=0
+  // Both the screen trace and the reflected camera need the current
+  // eye and wave phase, even on a reprojected or non-planar frame.
+  uniforms.uEyeForward.value.setFromMatrixColumn(eye.matrixWorld,2).negate()
+  uniforms.uWaterView.value.setFromMatrix4(eye.matrixWorldInverse)
+  uniforms.uPondTime.value=clock
+  uniforms.uWaveGain.value=options.waveGain??1.27
   // The interior plain is level. On the rising wheelways the datum
   // follows a patch in front of the lens. A per-pixel shift below accounts
   // for puddles sitting above or below that common reference plane.
@@ -45,7 +51,6 @@ export function rainMirror(scene,drawField,giBridge){
   }
   const s=options.mirrorScale??.5
   const W=Math.max(2,Math.ceil(w*s)),H=Math.max(2,Math.ceil(h*s))
-  uniforms.uEyeForward.value.setFromMatrixColumn(eye.matrixWorld,2).negate()
   const halfRate=options.mirrorEveryFrame!==true&&eye.userData.aperture==null
   if(halfRate&&valid&&(parity&1)===1&&W===lastW&&H===lastH&&
      Math.abs(level-lastLevel)<.025&&eye.position.distanceToSquared(lastEyePos)<.36&&
@@ -54,8 +59,6 @@ export function rainMirror(scene,drawField,giBridge){
    triangles=0;calls=0
    uniforms.uMirror.value=1
    uniforms.uMirrorReproject.value=1
-   uniforms.uPondTime.value=clock
-   uniforms.uWaveGain.value=options.waveGain??1.58
    return
   }
   uniforms.uWaterLevel.value=level
@@ -102,9 +105,7 @@ export function rainMirror(scene,drawField,giBridge){
    uniforms.uMirror.value=1
    uniforms.uMirrorReproject.value=0
    uniforms.uMirrorVP.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse)
-   uniforms.uPondTime.value=clock
    uniforms.uPlaneView.value.setFromMatrix4(mirror.matrixWorldInverse)
-   uniforms.uWaveGain.value=options.waveGain??1.58
    valid=true;parity=(parity+1)|0
    lastW=W;lastH=H;lastLevel=level
    lastEyePos.copy(eye.position);lastEyeQuat.copy(eye.quaternion)
@@ -127,14 +128,9 @@ export const planarWater=/* glsl */`
  uniform mat3 uPlaneView;
  uniform mat4 uMirrorVP;
  uniform vec3 uEyeForward;
- vec3 rainwater(vec3 base,float cover,float z){
-  vec4 world=uInvCurViewProj*vec4(vUv*2.-1.,1.,1.);
-  vec3 d=normalize(world.xyz/world.w-uCameraPos);
+ vec3 rainwater(vec3 base,float cover,float z,vec3 d,vec3 ground,vec3 ray,float fresnel,inout float reach){
   float cosine=max(0.,-d.y);
-  float fresnel=.0204+.9796*pow(1.-cosine,5.);
   vec3 straight=uPlaneView*vec3(d.x,-d.y,d.z);
-  float curCos=uMirrorReproject>.5?max(.001,dot(d,uEyeForward)):max(.001,-straight.z);
-  vec3 ground=uCameraPos+d*(z/curCos);
   vec2 uv=vec2(vUv.x,1.-vUv.y);
   float confidence=1.;
   float zRef=z;
@@ -164,17 +160,15 @@ export const planarWater=/* glsl */`
     uv=point;
   }
   float travel=max(0.,z1-zRef);
-  vec2 xz=ground.xz;
-  vec2 slope=capillary(xz);
-  if(uWetSteps>0)slope+=footWaves(xz);
-  vec3 n=normalize(vec3(slope.x*uWaveGain,1.,-slope.y*uWaveGain));
-  vec3 bent=uPlaneView*reflect(d,n);
+  vec3 bent=uPlaneView*ray;
   vec2 shift=straight.xy/min(-.05,straight.z)-bent.xy/min(-.05,bent.z);
   vec2 jitter=clamp(shift*.5*uProjection,vec2(-.032),vec2(.032))*travel/max(.17,z1);
   vec2 p=clamp(uv+jitter,.0001,.9999);
   vec2 texel=1./vec2(textureSize(tPlane,0));
+  float objectZ=linearDepth(textureLod(tPlaneZ,p,0.).r);
+  if(objectZ>zRef-.01&&confidence>.48)reach=max(.0,objectZ-zRef)/max(.18,-bent.z);
   vec3 color=textureLod(tPlane,p,0.).rgb*.36;
-  float spread=.31+1.17*min(1.,travel/3.47);
+  float spread=.26+.85*min(1.,travel/4.47);
   for(int i=0;i<4;i++){
    float a=1.570796*float(i)+.618*uSequence;
    color+=textureLod(tPlane,p+texel*spread*vec2(sin(a),cos(a)),0.).rgb*.16;

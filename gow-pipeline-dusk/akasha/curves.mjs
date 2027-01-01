@@ -1,3 +1,4 @@
+import {buildSteps,finishSteps} from './loading.mjs'
 // One shared point on each edge of the cubic PN triangle. Evaluate the
 // curved edge once per full expression, then subtract the neutral result.
 // A rotating glancing light still has the authored split normals to follow.
@@ -56,7 +57,8 @@ function splitRig(attrs,pairs,total){
  attrs.skinIndex=indices;attrs.skinWeight=merged;attrs.uv=st
 }
 
-export function subdivide(g){
+export const subdivide=g=>finishSteps(refinement(g))
+export function* refinement(g){
  const {pairs,total}=topology(g)
  splitRig(g.attributes,pairs,total)
  const {position:p,normal:n}=g.attributes
@@ -64,6 +66,7 @@ export function subdivide(g){
  const x=V(),y=V(),a=V(),b=V(),chord=V(),target=V(),avg=V(),v=V()
  const channels=g.morphAttributes
  for(let k=-1;k<(channels.position?.length||0);k++){
+  yield
   const dp=channels.position?.[k],dn=channels.normal?.[k]
   const xyz=dp?room(dp,total):positions
   const axis=dn?room(dn,total):normals
@@ -97,12 +100,17 @@ export function subdivide(g){
  g.computeBoundingBox();g.computeBoundingSphere()
 }
 
-export function refine(model){
+export const refine=model=>finishSteps(faceSteps(model))
+export const refineAsync=model=>buildSteps(faceSteps(model))
+function* faceSteps(model){
+ const faces=[]
  model.traverse(o=>{
   if(o.userData.portraitPiece!=='face'||!nativeFace(o)||o.geometry.userData.curved)return
-  const g=o.geometry
-  sculptPrince(g)
-  subdivide(g)
-  g.userData.curved=true
+  faces.push(o.geometry)
  })
+ for(const g of faces){
+  sculptPrince(g)
+  yield* refinement(g)
+  g.userData.curved=true
+ }
 }

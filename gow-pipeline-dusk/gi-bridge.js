@@ -1,12 +1,15 @@
+import {gameBytes} from './delivery/client.mjs'
+import {yieldTask} from './akasha/loading.mjs'
 import * as THREE from 'three'
 import { loadGpuTexture } from './akasha/ktx2.mjs'
+import { surfaceTiles, surfaceChannels } from './akasha/field-maps.mjs'
 import {transport,gatherLight,lightStudy} from './akasha/cones.mjs'
-import {cloudLight,packWeather,setShelf,breakLight} from './akasha/shelf.mjs'
+import {cloudLight,prepareShelf,packWeather,setShelf,breakLight} from './akasha/shelf.mjs'
 import { hostPCF } from './akasha/horizon.mjs'
 import { sunSamples } from './akasha/sun-samples.mjs'
 import { innerPCF } from './akasha/sun.mjs'
 import {setWeather} from './akasha/squall.mjs'
-import { cloudsReady, makeSky } from './sky-dome.mjs'
+import { cloudsReady, makeSky, primeSky } from './sky-dome.mjs'
 
 export const SUN_DIR = new THREE.Vector3(0.294, 0.149, -0.944).normalize()
 export const SUN_COLOR = new THREE.Color(1,.553,.226)
@@ -191,10 +194,8 @@ function installPCSS() {
   pcssInstalled = true
 }
 
-async function binary(url) {
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`GI asset ${url} returned ${response.status}`)
-  return response.arrayBuffer()
+function binary(url) {
+  return gameBytes(THREE.DefaultLoadingManager.resolveURL(url))
 }
 
 async function floatImage(url, channels) {
@@ -319,12 +320,11 @@ function environment(generator, sky, bounce) {
 
 async function loadPBR(renderer) {
   const anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy())
-  const repeats = { earth: [1, 1], bronze: [3, 1], cloth: [2, 1], wood: [2, 2], shield: [1, 1], horse: [3, 3] }
   const sets = {}
   const requests = []
-  for (const [name, repeat] of Object.entries(repeats)) {
+  for (const [name, repeat] of Object.entries(surfaceTiles)) {
     const set = sets[name] = {}
-    for (const kind of ['albedo', 'normal', 'orm', 'height']) {
+    for (const kind of surfaceChannels) {
       requests.push(loadGpuTexture(`/charge-ultra/tex/${name}_${kind}.png`, texture => {
         texture.name = `${name}_${kind}`
         texture.colorSpace = kind === 'albedo' ? THREE.SRGBColorSpace : THREE.NoColorSpace
@@ -555,24 +555,28 @@ function attachGI(material, opts, shared) {
 
 export async function createGIBridge(renderer, scene) {
   installPCSS()
-  const [sky, bounce, probes, lm, textures, solar] = await Promise.all([
+  const [sky, bounce, probes, lm, textures, solar, shelf] = await Promise.all([
     floatImage('/charge-ultra/gi/env_direct.f32', 4),
     floatImage('/charge-ultra/gi/env_bounce.f32', 4),
     binary('/charge-ultra/gi/probes_sh.bin'),
     floatImage('/charge-ultra/gi/chariot_lm.f32', 8),
     loadPBR(renderer),
     cloudsReady(),
+    prepareShelf(),
   ])
   if (sky.width !== bounce.width || sky.height !== bounce.height) {
     throw new Error('Mismatched direct and bounce environment dimensions')
   }
+  await yieldTask()
   const probesSH = unpackProbes(probes)
   const directAO = lightmap(lm, 0)
   const bounceSun = lightmap(lm, 4)
+  await primeSky(renderer)
   const generator = new THREE.PMREMGenerator(renderer)
   let directTarget, bounceTarget
   try {
     directTarget = environment(generator, sky, null)
+    await yieldTask()
     bounceTarget = environment(generator, sky, bounce)
   } catch (error) {
     directTarget?.dispose()
@@ -603,12 +607,13 @@ export async function createGIBridge(renderer, scene) {
   Object.assign(sunLight.shadow, { bias: -0.000064, normalBias: 0.0047, radius: 0.0061 })
 
   const rimPower = 12.45
-  const rimLight = new THREE.SpotLight(0x93c6ff, rimPower, 10.4, 1.12, 0.81, 2)
+  const rimLight = new THREE.SpotLight(0xaecfff, rimPower, 10.4, 1.12, 0.81, 2)
   rimLight.name = 'Sky bounce'
   rimLight.position.set(-3.49, 3.82, 2.58)
   rimLight.target.position.set(-.72, 1.12, -.61)
   const fill = new THREE.HemisphereLight(0x87baff, 0x9c6442, 0.275)
   const enabled = { value: 1 }
+  await yieldTask()
   const sharedUniforms = {
     uGIEnabled: enabled,
     uBounceEnabled: enabled,
@@ -620,7 +625,7 @@ export async function createGIBridge(renderer, scene) {
     uSunColor: { value: SUN_COLOR.clone() },
     uGiRimDir: { value: rimLight.position.clone().sub(rimLight.target.position).normalize() },
     uProbeVolume: { value: probesSH.atlas },
-    uSkyGrid: {value:packWeather(probesSH.atlas,solar)},uFront:{value:new THREE.Vector4()},uShelf:{value:new THREE.Vector4()},
+    uSkyGrid: {value:packWeather(probesSH.atlas,solar,shelf)},uFront:{value:new THREE.Vector4()},uShelf:{value:new THREE.Vector4()},
     uHearth:{value:Array.from({length:4},()=>new THREE.Vector4(0,0,0,0))},
     uGIMin: { value: probesSH.bmin },
     uGIMax: { value: probesSH.bmax },

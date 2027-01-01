@@ -50,12 +50,15 @@ await test(async page=>{
   const info=await page.evaluate(()=>__GOW__.report())
   assert.equal(info.grips.sword.wrist,'JORightWrist1')
   assert.equal(info.grips.shield.wrist,'JOLeftWrist1')
-  assert.equal(info.pose.clip,'navCombatIdle_right')
+  // The procedural sword guard names the same base idle "Talwar / Watch".
+  // Check the sampled take and the actual input response across all fights.
+  assert.equal(info.pose.id,'0569')
   await page.keyboard.press('j')
   await frames(13)
   const hit=await page.evaluate(()=>__GOW__.report())
   result.rounds.push({menu:i,ready:info.pose.clip,attack:hit.pose.clip,sword:hit.grips.sword.wrist,shield:hit.grips.shield.wrist})
-  assert.notEqual(hit.pose.clip,'navCombatIdle_right')
+  assert.equal((await ready()).action,'cut')
+  assert.notEqual(hit.pose.id,info.pose.id)
   await page.keyboard.press('p');await page.click('#restart')
  }
  await page.keyboard.press('b')

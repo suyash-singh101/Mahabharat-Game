@@ -2,6 +2,7 @@
 // Sample the water table around the whole footprint. A step across a pool
 // edge can lift water on the left and throw dark dry clods on the right.
 import * as T from 'three'
+import {rainLevel} from './bed.mjs'
 import {slots,lifetime} from './rajas.mjs'
 const {sin,cos,PI,min,max,sqrt,pow,floor,exp}=Math
 const {clamp,smoothstep}=T.MathUtils
@@ -43,7 +44,8 @@ export function runoff(soil,deposition,trails){
       const point=soil.pore(px,pz,...deposition(px,pz))
       const earth=soil.height(px,pz)
       const floor=trails.foot(px,pz,soil.height)
-      const wet=smoothstep(point[2]+3.43*(earth-floor),.191,.33)
+      const rain=rainLevel*(.84+.16*sin(px*1.17+pz))
+      const wet=smoothstep(point[2]+rain+3.43*(earth-floor),.191,.33)
       pool+=wet
       const lobe=pow(.5+.5*sin(count*a+phase+.63*mod+.312*tooth),8)
       const reach=speed*(.773+.145*mod+.129*tooth+.548*lobe)*(.94+.18*b)
@@ -59,9 +61,9 @@ export function runoff(soil,deposition,trails){
       const water=rand()<a.wet
       if(rand()>(water?.206:.114))continue
       const k=pow(rand(),4.23),splash=water?1.52:.81
-      const r=(water?.00046+.00091*k:.0017+.0059*k)*(.82+.38*speed)
-      const h=a.vy*splash*(.61+rand()*.96)
-      const drift=a.spread*(.65+rand()*1.81)*splash
+      const r=(water?.00083+.00186*k:.0017+.0059*k)*(.82+.38*speed)*(water?1.43:1.14)
+      const h=a.vy*splash*(.61+rand()*.96)*(water?.84:.68)
+      const drift=a.spread*(.65+rand()*1.81)*splash*(water?1.28:1)
       const shift=(rand()-.5)*.39,slide=rand()*.027
       const lag=rand()*.047,delay=water?lag:lag*.24
       const X=a.x+a.dx*slide,Z=a.z+a.dz*slide

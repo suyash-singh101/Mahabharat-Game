@@ -1,3 +1,4 @@
+import {yieldTask} from './loading.mjs'
 import * as T from 'three'
 import {paths} from './locks.mjs'
 
@@ -14,7 +15,7 @@ const clamp=x=>max(0,min(x,1))
 // the six axes. The groom has two small wind expressions. Evaluate this
 // broad self-shadow in its moving rest frame, before any view-dependent
 // thinning of individual fibres. Coverage survives all distance levels.
-function fibreDensity(samples){
+async function fibreDensity(samples){
  const width=68,layer=width*width,n=layer*width
  const air=new Float32Array(n)
  const direction=new Float32Array(n*6)
@@ -39,8 +40,10 @@ function fibreDensity(samples){
    const a=(x-mid+.5)/(cells*.082),b=(y-mid+.5)/(cells*.093),c=(z-mid+.5)/(cells*.091)
    if(a*a+b*b+c*c<1)air[q]+=3.
  }
+ await yieldTask()
  for(const [axis,step]of [1,width,layer].entries()){
    for(const sign of [-1,1]){
+     await yieldTask()
      const offset=axis+(sign>0?0:3)
      // The padded border contains no hair. Start a new ray there.
      let depth=0
@@ -73,7 +76,7 @@ function fibreDensity(samples){
 // One half-float row for each ordered guide. Preserve the actual parting,
 // crown, curl and two animated shapes of the source. Work relative to the
 // head centre, so quantization near the top of the skull stays submillimetre.
-export function groomTable(locks){
+export async function groomTable(locks){
  const ordered=locks.map(o=>[o.geometry,paths(o.geometry)]).filter(([,p])=>p)
  const sig=ordered.map(([g,rows])=>g.attributes.position.count+'_'+rows.length+'_'+g.attributes.position.getX(0)).join('/')
  if(cache.has(sig))return cache.get(sig)
@@ -139,7 +142,9 @@ export function groomTable(locks){
      bands.push({id:next++,length,peak,cover:cover/(steps+1)})
    }
  }
- fibreDensity(samples)
+ await yieldTask()
+ await fibreDensity(samples)
+ await yieldTask()
  const data=new Uint16Array(samples.length)
  for(let i=0;i<data.length;i++)data[i]=toHalfFloat(samples[i])
  const result={data,width:pitch,count,bands}

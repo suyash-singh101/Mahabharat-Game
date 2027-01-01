@@ -1,3 +1,4 @@
+import {gameBytes} from '../../../../delivery/client.mjs'
 // Portable, offline, timestamped surface samples of the dense solve.
 // No rendered pixels, tracked animation, morph replacements or camera data
 // are played back. Channels & gaze are stored only to reject an incompatible
@@ -136,7 +137,5 @@ export function decode(buffer){
 }
 export const takeKey=(id,key)=>id+'-'+key
 export async function fetchTake(url){
- const response=await fetch(url)
- if(!response.ok)throw Error('Missing tissue recording '+response.status)
- return decode(await response.arrayBuffer())
+ return decode(await gameBytes(url))
 }

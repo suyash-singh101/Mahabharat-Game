@@ -1,11 +1,10 @@
+import {gameBytes} from '../delivery/client.mjs'
 // The root occlusion uses only red. A measured cross-section of the
 // wheelways fits in the remaining channels without another texture unit.
 import * as T from 'three'
 export async function roadCache(cavity){
  const src=T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Ruts.bin')
- const file=await fetch(src)
- if(!file.ok)throw Error('Missing cart tracks '+file.status)
- const data=new Uint8Array(await new Response(file.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+ const data=new Uint8Array(await gameBytes(src,true))
  const target=cavity.image.data
  if(data.length*4!==target.length*3)throw Error('Incorrect soil field size')
  for(let i=0,k=1;i<data.length;i+=3,k+=4){

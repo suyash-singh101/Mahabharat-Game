@@ -1,3 +1,4 @@
+import {gameBytes} from '../delivery/client.mjs'
 import * as T from 'three'
 import {MeshoptDecoder} from 'meshoptimizer/decoder'
 
@@ -16,10 +17,8 @@ export function attachedBranches(g){
 
 export async function trunkSource(){
  const url=T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Banyan.bin')
- const res=await fetch(url)
- if(!res.ok)throw Error('Tree surface missing '+res.status)
  await MeshoptDecoder.ready
- return decodeTrunks(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+ return decodeTrunks(await gameBytes(url,true))
 }
 export function decodeTrunks(data){
  const m=new Map(),view=new DataView(data)

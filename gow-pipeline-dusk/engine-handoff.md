@@ -1,6 +1,6 @@
 # Chakravyuha browser engineering handoff
 
-Take ownership of startup, reliable offline loading, WebGL context recovery and frame pacing for the existing Chakravyuha build. Work directly in the shared workspace at `/Volumes/Suyash-External/Mahabharat-Game`. Implement, measure and verify your changes. Suyash is prioritizing visual fidelity. Preserve the new artwork, motion, composition and all rendering effects. The game must render locally in the browser and play offline.
+Take ownership of startup, reliable offline loading, WebGL context recovery and frame pacing for the existing Chakravyuha build. Work from the repository root. Implement, measure and verify your changes with visual fidelity as a priority. Preserve the new artwork, motion, composition and all rendering effects. The game must render locally in the browser and play offline.
 
 ## Start here
 
@@ -16,7 +16,7 @@ Read `AGENTS.md`, `README.md` and `gow-pipeline-dusk/rendering.md`. The active r
 
 You own the loading and recovery portions of `main.js`, the loading block in `index.html`, the offline loader in `offline.mjs`, and new startup, diagnostic and test modules. For measured CPU improvements you may work in `akasha/storage.mjs`, `akasha/pose-volume.mjs`, `akasha/visibility.mjs` and `akasha/distance.mjs`. Preserve existing hooks, asset paths and public APIs. Keep input, photo mode, composer, shaders, shadow and lighting logic, native rigs, character assets, audio, combat and fight HUD unchanged. The graphics agent owns those and the final visual comparisons and captures. The Journey agent owns `journey/` and its gameplay. Flag a needed cross-boundary change before editing it.
 
-Use one heavy Chrome run at a time and coordinate windows with the other agents through Suyash if needed. Concurrent large boots have exhausted the GPU on this Mac. Start with code inspection or CPU work if the GPU is busy. Keep diagnostics in a dedicated `.render/engine/` directory. Leave the shared server and other worktrees intact.
+Run one heavy Chrome test at a time. Concurrent launches can exhaust GPU resources. Start with code inspection or CPU work if the GPU is busy. Keep diagnostics in a dedicated `.render/engine/` directory. Leave the shared server and other worktrees intact.
 
 ## Verification and delivery
 

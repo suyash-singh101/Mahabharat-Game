@@ -19,13 +19,14 @@ export function archeryShot(camera,cast,frame,blend,s,at,{dir,right,narrow,roll,
  const local=(x,h,z)=>cast.hero.position.clone().addScaledVector(side,x)
     .addScaledVector(axis,z).add(vec(0,h,0))
  const drop=.011*sin(t*12.5)+.009*cos(18*t)
- const eye=local(edge*mix(1.011,.576,u),1.831-.194*u+.143*narrow+(steady?0:drop),
+ const draw=steady?0:u*edge
+ const eye=local(edge*mix(1.011,.576,u)+.114*draw,1.831-.194*u-.133*draw+.143*narrow+(steady?0:drop),
     -2.041+.833*u-.569*narrow-.21*speed)
  const neck=1.173+.193*u+s.elevation*2.19
  const aim=local(edge*mix(-.632,-.534,u),neck,7.124+.434*u)
  const away=at(0,1.383,3.284+1.134*u)
  let shot=frame(eye,aim,45.76-14.11*u+narrow*10.81+2.3*speed,
-    2.512+u*.49,2.47+u*.453,away,roll*(1-.76*u))
+    2.512+u*.49,2.47+u*.453,away,roll*(1-.76*u)-.009*draw)
  if(s.net){
    const show=(1-smooth(s.age,1.07,3.59))*(1-u*.716)
    const circle=frame(at(1.106,3.376,-3.582),at(.03,1.497,7.831),52+narrow*14,4.525,4.66,at(0,1.973,7.26),roll)

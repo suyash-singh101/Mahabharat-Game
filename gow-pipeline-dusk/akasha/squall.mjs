@@ -1,6 +1,9 @@
+import {volumeSource} from '../delivery/client.mjs'
+import {restorable,releaseDecode} from '../delivery/volumes.mjs'
 // The storm lives in world space. The player's eye, the field probe and
 // the reflected camera traverse the same medium at different locations.
 import * as T from 'three'
+import {buildSteps,finishSteps,yieldTask} from './loading.mjs'
 import {billows} from './billows.mjs'
 
 function volume(pixels,w,h,d){
@@ -10,32 +13,44 @@ function volume(pixels,w,h,d){
  t.needsUpdate=true
  return t
 }
-export function unpackWeather(binary){
+export const unpackWeather=binary=>finishSteps(density(binary))
+function* density(binary){
  const [w,h,d,pitch]=new Uint32Array(binary,0,4)
  const n=w*h*d,src=new Uint8Array(binary,16),dst=new Uint8Array(4*n)
  if(src.length!==4*n||pitch!==8)throw Error('Invalid storm volume')
  for(let k=0;k<4;k++){
   let v=0
   const scale=k===0||k===3?1:4
-  for(let j=0;j<n;j++){
-    v=(v+src[k*n+j])&255
-    dst[j*4+k]=Math.min(255,v*scale)
+  for(let j=0;j<n;){
+    const end=Math.min(j+131072,n)
+    for(;j<end;j++){
+      v=(v+src[k*n+j])&255
+      dst[j*4+k]=Math.min(255,v*scale)
+    }
+    yield
   }
  }
  return {dst,w,h,d}
 }
 export async function weather(){
  const path=T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Squall.bin')
- const raw=await fetch(path)
- if(!raw.ok)throw Error('Cannot load the storm cache')
- const decoded=await new Response(raw.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
- const {dst,w,h,d}=unpackWeather(decoded)
+ const read=await volumeSource(path)
+ const expand=async()=>{
+   const bytes=await read()
+   const result=await buildSteps(density(bytes))
+   releaseDecode(bytes)
+   return result
+ }
+ const {dst,w,h,d}=await expand()
+ await yieldTask()
  const cloud=volume(dst,w,h,d)
+ restorable(cloud,async()=>(await expand()).dst)
  cloud.name='Low storm • column density, light paths and dust'
  const n=48,swirl=billows(n)
  const noise=volume(swirl,n,n,n)
  noise.wrapS=noise.wrapT=noise.wrapR=T.RepeatWrapping
  noise.name='Low storm • turbulent displacement'
+ await yieldTask()
  return {cloud,noise,solar:columnLight(dst,w,h,d)}
 }
 // Project the same density that the sky raymarcher will see, along

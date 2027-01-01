@@ -191,6 +191,14 @@ export function swordsman(f,kit,weapon,sword,reaction){
      b.offset(b.pelvis,0,-level,0)
    }
    seat(t,id,frame,weight,p)
+   if(p.clip==='Block'){
+     const dt=t-p.guardHit
+     if(dt>=0&&dt<.24){
+       const give=smooth(dt,0,.053)*(1-smooth(dt,.07,.24))
+       b.turn(b.mid,-.049*give,-.067*give,.037*give)
+       b.turn(b.left.c,-.093*give,.079*give,.088*give)
+     }
+   }
    if(p.pair)reaction(p,t)
    for(const h of chain)h.last.copy(h.o.quaternion)
    hip.last.copy(b.pelvis.position)

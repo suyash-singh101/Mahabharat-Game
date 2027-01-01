@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {talwar} from './native-rig/talwar.mjs'
+import {parryFrame} from './native-rig/sword-forms.mjs'
 import {shieldFace} from './boss-contact.mjs'
 import {bank, unpack, strikeFrame, evadePose, fallFrame} from './boss-strides.mjs'
 
@@ -121,10 +123,10 @@ function actionPose(s) {
     // The rising shield in the parry clip meets a spear at frame 3.5.
     // The planted crouch from the combo holds a lower guard indefinitely.
     const dt=s.time-(b?.impact??0)
-    if(b?.outcome==='parry'&&dt<.265)return ['0053',3.51+min(2.9,dt*15),0]
+    if(b?.outcome==='parry'&&dt<.41)return ['0053',parryFrame(age,b.at-a.start,true),.072]
     if(b?.outcome==='guard'&&dt<.24)return ['0056',dt*30,.092]
     if(b&&!b.resolved&&!b.spec.red&&b.at-a.start<=.255)
-      return ['0053',3.51-min(1.6,(b.at-s.time)*10),min(.086,max(.001,b.at-a.start-.012))]
+      return ['0053',parryFrame(age,b.at-a.start,false),min(.072,max(.001,(b.at-a.start)*.76))]
     return ['0018',44+6*sin(age*2.3),.077]
   }
   return [a.clip,min(22,age*53),.057]
@@ -215,12 +217,20 @@ export function nativeFighter(actor,soil) {
     const clip=sampler.apply(id,frame,key,t,span,adjust,bridge)
     pose={clip,id,frame}
   }
+  let sword
+  function perform(a,age,span,clock){
+    sword??=talwar(actor,fighter)
+    sword.strike(a,age,span,clock)
+  }
   function play(s,camera){
     const [id,frame,blend]=actionPose(s)
     const h=s.hero
     root.position.set(h.x,soil(h.x,h.z)-.022,h.z)
     root.rotation.y=h.yaw
-    apply(id,frame,id+'-'+(s.action?.serial??0),s.time,blend)
+    const a=s.action
+    if(a?.form&&id===a.form.clip){
+      perform(a,a.connected&&s.time===a.impact?a.stroke.hit:s.time-a.start,blend,s.time)
+    }else apply(id,frame,id+'-'+(a?.serial??0),s.time,blend)
     features.update(s.state==='ready'?s.elapsed:s.time,camera,{})
   }
   function report(){
@@ -228,5 +238,6 @@ export function nativeFighter(actor,soil) {
       shield:disc().toArray(),grips:{sword:swordMount(),shield:dhalMount()}}
   }
   const body=()=>pos(chest).lerp(pos(pelvis),.19).addScaledVector(vec(sin(root.rotation.y),0,cos(root.rotation.y)),.14)
-  return {root,model,soil,blade,shield,upper,play,tip,disc,face,body,reset,report,apply,trail,step,get pose(){return pose}}
+  const fighter={root,model,soil,blade,shield,upper,play,tip,disc,face,body,reset,report,apply,perform,trail,step,get pose(){return pose}}
+  return fighter
 }

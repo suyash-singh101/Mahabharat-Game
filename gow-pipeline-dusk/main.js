@@ -1,8 +1,9 @@
+import {releaseDelivery} from './delivery/client.mjs'
 import '@fontsource/cinzel/latin-600.css'
 import * as THREE from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {colourTransform} from './akasha/display.mjs'
-import {fieldProbe} from './akasha/probe.mjs'
+import {fieldProbe,bakeFieldProbe} from './akasha/probe.mjs'
 import {createGIBridge} from './gi-bridge.js'
 import {createFroxelFog} from './froxel-fog.js'
 import {createBattlefieldTerrain} from './terrain.js'
@@ -11,6 +12,8 @@ import {createKurukshetraStage} from './calibration.js'
 import {createGoWComposer} from './composer.js'
 import {duration,chapters} from './combat.mjs'
 import {shot} from './camera.mjs'
+import {frameBudget,frameClock} from './akasha/pacing.mjs'
+import {prepareField,warmField,waitForGPU,primeCasters} from './akasha/warmup.mjs'
 import {sunDetail} from './akasha/sun.mjs'
 import {diffraction} from './akasha/glass.mjs'
 import {photoMode} from './akasha/photo.mjs'
@@ -24,16 +27,17 @@ import {initKTX2,releaseKTX2Workers} from './akasha/ktx2.mjs'
 const FEATURE_KEYS = ['taa','froxelFog','skinSSS','specOcclusion','microDetail','anisoHair','groundTrails','gi3D','heroRim','filmGrade']
 const params=new URLSearchParams(location.search),$=id=>document.getElementById(id)
 const capture=params.has('capture')
+const budget=frameBudget(),delta=frameClock()
 let native=params.has('native')
 const toggles={...Object.fromEntries(FEATURE_KEYS.map(k=>[k,true])),exposure:1,splitPos:.5}
 function applyQualityProfile(fullQuality=native||capture){
  Object.assign(toggles,fullQuality?{
-  renderScale:1,fastShadow:false,halfRateVoxel:false,voxels:1,fastFroxel:false,fastWater:false,objectMotion:true,motionLite:false,fastLens:false,lens:true,shutter:undefined,motionCrowd:true,mirror:true,waterReflection:true,sunDetail:true,contact:1,occlusion:1.29,
+  renderScale:1,bermDetail:1,fastShadow:false,halfRateVoxel:false,voxels:1,fastFroxel:false,fastWater:false,objectMotion:true,motionLite:false,fastLens:false,lens:true,shutter:undefined,motionCrowd:true,mirror:true,waterReflection:true,sunDetail:true,contact:1,occlusion:1.29,
   pixelError:.676,bodyError:1,fieldError:1,shadowError:1.18,motionError:1.65,shadowMapSize:3072,
   retinueMainLod:false,grassError:.44,rankError:1,herdError:1,
  }:{
-  renderScale:.75,fastShadow:true,halfRateVoxel:true,voxels:2,fastFroxel:true,fastWater:true,objectMotion:false,motionLite:true,fastLens:true,lens:false,shutter:0,motionCrowd:false,mirror:false,waterReflection:true,sunDetail:false,contact:.95,occlusion:-1,
-  pixelError:1.25,bodyError:4.2,fieldError:2.2,shadowError:6,motionError:6,shadowMapSize:1536,
+  renderScale:budget.scale,bermDetail:.59,fastShadow:true,halfRateVoxel:true,voxels:2,fastFroxel:true,fastWater:true,objectMotion:true,motionLite:true,fastLens:true,lens:false,shutter:0,motionCrowd:false,mirror:false,waterReflection:true,sunDetail:false,contact:.95,occlusion:-1,
+  pixelError:1.25,bodyError:4.2,fieldError:2.5,shadowError:6,motionError:6,shadowMapSize:1536,
   retinueMainLod:true,grassError:1.5,rankError:2.6,herdError:2.6,
  })
 }
@@ -132,6 +136,8 @@ function resize(){
  renderer.setPixelRatio(native?devicePixelRatio:Math.min(devicePixelRatio,Math.sqrt(2048*1152/(w*h))))
  renderer.setSize(w,h,false)
  renderer.getDrawingBufferSize(size)
+ budget.resize(size.x,size.y)
+ if(!native&&!capture&&!photo.active)toggles.renderScale=budget.scale
  camera.aspect=w/h;camera.updateProjectionMatrix()
  composer?.resize(size.x,size.y);photo.resize();cut=''
  $('native').textContent=native?'Native':'Auto'
@@ -195,7 +201,11 @@ document.body.classList.toggle('clean',capture)
 document.body.classList.toggle('capture',capture)
 setPreset(capture?'Film':'Vista');paint()
 window.addEventListener('keydown',e=>{
- if(e.metaKey||e.altKey||e.ctrlKey)return
+ if(e.metaKey)return
+ if(e.altKey||e.ctrlKey){
+   if(mode==='Boss'&&!photo.active)bossUI.key(e,true)
+   return
+ }
  const key=e.key.toLowerCase()
  if(photo.key(e))return
  if(mode==='Boss'){bossUI.key(e,true);return}
@@ -265,28 +275,22 @@ if(capture)api.bossFrame=(dt=1/60,shot)=>{
  present(dt)
  return events
 }
-let dtRing=[1/60,1/60,1/60,1/60,1/60],dtIdx=0,dtDrift=0
-function smoothFrameDt(raw){
- if(capture||paused||raw<=0||raw>.065){dtDrift=0;return raw}
- dtRing[dtIdx]=raw;dtIdx=(dtIdx+1)%5
- const s=dtRing.slice().sort((a,b)=>a-b)
- const med=(s[1]+s[2]+s[3])/3
- const target=med+Math.max(-.004,Math.min(.004,dtDrift*.3))
- const out=Math.max(.004,Math.min(.065,target))
- dtDrift=Math.max(-.02,Math.min(.02,dtDrift+(raw-out)))
- return out
-}
 function frame(ts){
  if(study||recording && mode==='Boss')return
  recording=false
  const rawDt=paused||!prior?0:Math.min(.1,Math.max(0,(ts-prior)*.001))
- const dt=smoothFrameDt(rawDt)*rate
+ if(!native&&!capture&&!photo.active){
+   budget.sample(rawDt,composer?.prepareScale)
+   toggles.renderScale=budget.scale
+ }
+ const dt=(capture?rawDt:delta(rawDt))*rate
  prior=ts;clock+=dt
  if(clock>=duration&&mode!=='Boss'){clock%=duration;cut='';composer.resetHistory()}
  if(photo.active){
    photo.render()
  }else if(mode==='Boss'){
-   bossUI.advance(dt,camera,controls.target)
+   bossUI.pad()
+   bossUI.advance(paused?0:dt,camera,controls.target)
  }else if(mode==='Duel'){
    if(beatEnd&&performance.now()>beatEnd){track.pause();beatEnd=0}
    const center=stage.hero.root.position.x*.42+.80
@@ -314,6 +318,8 @@ function frame(ts){
 let lastPhoto=false
 function present(dt){
  if(photo.active!==lastPhoto){lastPhoto=photo.active;applyQualityProfile(native||capture||photo.active)}
+ // Keep the full host for photos, native renders and the formation tour.
+ toggles.innerArena=(mode==='Boss'||mode==='Duel')&&!native&&!capture&&!photo.active&&!params.has('formation')
  camera.userData.subject=camera.userData.aperture!=null?0:photo.active||mode==='Film'||mode==='Duel'||mode==='Boss'?camera.position.distanceTo(controls.target):0
  camera.updateMatrixWorld()
  gi.update(clock,toggles);terrain.update(dt,clock,toggles,mode==='Boss'?stage.fight.boss.bout?.s:null)
@@ -361,51 +367,6 @@ function disposePartial(){
  scene.userData.print?.dispose?.();scene.userData.print=null
  scene.clear()
 }
-async function prewarmCombatShaders(){
- const names=new Set(['Shattered sun dhal','Vanguard • spear glint','Carbon steel • cinders','Loess','Hot metal','Spear tell','Elephant lane','Spear slam','The closing ring'])
- const extraRoots=[stage?.nativeHero?.root,...(stage?.fight?.unit?.map(u=>u.group)||[]),...(stage?.fight?.foes?.map(o=>o.group)||[])]
- const savedVis=[],savedRanges=[],savedCounts=[],seen=new Set()
- const showChain=o=>{
-  for(let p=o;p;p=p.parent){
-   if(!p.visible&&!seen.has(p)){seen.add(p);savedVis.push(p);p.visible=true}
-  }
- }
- for(const r of extraRoots)if(r){
-  showChain(r)
-  r.traverse(o=>{if(!o.visible&&!seen.has(o)){seen.add(o);savedVis.push(o);o.visible=true}})
- }
- scene.traverse(o=>{
-  if(!names.has(o.name))return
-  showChain(o)
-  if(o.isMesh&&o.geometry){
-   const g=o.geometry
-   if(g.isInstancedBufferGeometry&&g.instanceCount===0){
-    savedCounts.push([g,g.instanceCount]);g.instanceCount=1
-   }else if(g.drawRange&&g.drawRange.count===0){
-    savedRanges.push([g,g.drawRange.start,g.drawRange.count]);g.setDrawRange(0,3)
-   }
-  }
- })
- const tinyRT=new THREE.WebGLRenderTarget(8,8,{depthBuffer:true,stencilBuffer:false})
- const savedTarget=renderer.getRenderTarget()
- try{
-  stage?.detail?.prewarm?.(6)
-  if(typeof renderer.compileAsync==='function')await renderer.compileAsync(scene,camera)
-  else renderer.compile(scene,camera)
-  composer?.prewarm?.(camera)
-  // Ensure Kavacha.depth shadow sampler is allocated before the 8x8 prewarm render.
-  imprint?.draw?.(camera,toggles)
-  // Trigger WebGLProgram.getUniforms() -> onFirstUse() at boot instead of mid-combat.
-  renderer.setRenderTarget(tinyRT)
-  renderer.render(scene,camera)
- }finally{
-  renderer.setRenderTarget(savedTarget)
-  tinyRT.dispose()
-  for(const [g,c] of savedCounts)g.instanceCount=c
-  for(const [g,s,c] of savedRanges)g.setDrawRange(s,c)
-  for(const p of savedVis)p.visible=false
- }
-}
 async function init(){
  await recovery.waitIfContextLost()
  startup.beginStage('environmentAndTerrain','Preparing sky and terrain','Reading light probes and soil textures')
@@ -427,6 +388,7 @@ async function init(){
  })
  const ground=terrain.group.getObjectByName('Kurukshetra earth')
  if(ground)ground.renderOrder=5
+ releaseDelivery()
  releaseKTX2Workers()
  startup.endStage('stageAndCast')
 
@@ -438,15 +400,16 @@ async function init(){
  startup.beginStage('hostShadowBake','Baking distant host shadows','Building shadow maps and composer')
  await yieldPaint()
  const hostStart=performance.now()
- outer=hostShadows(scene,renderer,stage,terrain,gi.sunLight,fog)
+ await terrain.prepareTrails()
+ outer=await hostShadows(scene,renderer,stage,terrain,gi.sunLight,fog)
  const hostBakeMs=+(performance.now()-hostStart).toFixed(1)
  imprint=sunDetail(scene,renderer,stage,gi.sunLight)
- composer=createGoWComposer(renderer,scene,camera,gi,fog,stage)
+ composer=await createGoWComposer(renderer,scene,camera,gi,fog,stage)
  resize()
  startup.endStage('hostShadowBake',{hostBakeMs})
 
  await recovery.waitIfContextLost()
- startup.beginStage('shaderCompile','Compiling battlefield shaders','Parallel shader pipeline warmup')
+ startup.beginStage('reflectionBake','Lighting the battlefield','Baking field reflections')
  await yieldPaint()
  const primeView=shot(9.3,'Vista',camera.aspect)
  camera.position.copy(primeView.pos);camera.lookAt(primeView.target)
@@ -455,12 +418,21 @@ async function init(){
  terrain.update(0,clock,toggles,null)
  stage.update(0,clock,camera,toggles)
  updateMaterialUniforms(clock,camera,toggles,0)
- await prewarmCombatShaders()
- startup.endStage('shaderCompile')
-
- await recovery.waitIfContextLost()
- startup.beginStage('reflectionBake','Lighting the battlefield','Baking field reflections and priming views')
+ await prepareField(renderer,scene,camera,f=>startup.updateStageDetail('Preparing materials',f*.9))
  await yieldPaint()
+ // Prime the comparison sampler even on Auto, where the inner cascade is off.
+ imprint.draw(camera,toggles)
+ await waitForGPU(renderer)
+ await primeCasters(renderer,scene,camera)
+ await bakeFieldProbe(renderer,scene,stage,gi)
+ gi.update(clock,toggles)
+ startup.endStage('reflectionBake')
+ await recovery.waitIfContextLost()
+ startup.beginStage('shaderCompile','Compiling battlefield shaders','Preparing warriors and effects')
+ await yieldPaint()
+ await waitForGPU(renderer)
+ await warmField(renderer,scene,camera,stage,composer,imprint,toggles,[],null,
+   f=>startup.updateStageDetail('Preparing warriors and effects',f*.9))
  // Make the reverse view and the eastern pyre visible once before playback.
  // This primes the GPU pipelines behind the loading screen at time zero.
  let firstPrime=true
@@ -468,12 +440,12 @@ async function init(){
    const next=shot(t,'Vista',camera.aspect)
    camera.position.copy(next.pos);camera.lookAt(next.target)
    camera.fov=next.fov;camera.updateProjectionMatrix()
+   await yieldPaint()
    if(firstPrime){composer.resetHistory();present(0);firstPrime=false}
    else present(1/60)
  }
- fieldProbe(renderer,scene,stage,gi)
  composer.resetHistory()
- startup.endStage('reflectionBake')
+ startup.endStage('shaderCompile')
 
  await recovery.waitIfContextLost()
  startup.beginStage('firstPlayableFrame','Entering Kurukshetra','Preparing first playable frame')
@@ -484,8 +456,8 @@ async function init(){
    toggleBoss(Math.max(0,['1','2','3','4'].indexOf(params.get('boss')||location.hash.slice(1)||document.body.dataset.boss||'')))
    bossUI.advance(0,camera,controls.target)
    stage.update(0,0,camera,toggles)
-   await prewarmCombatShaders()
    composer.resetHistory();present(0)
+   await yieldPaint()
    present(1/60)
    composer.resetHistory()
  }
@@ -494,7 +466,13 @@ async function init(){
    recovery.rebuildSkyAndField({gi,outer,imprint,fieldProbe,fog,stage,toggles,clock,resize,composer,present})
  }
  recovery.startLoop()
- await api.waitFrames(startBoss?2:3)
+ // Let Chrome paint the actual health bars, SVG gauge and controls
+ // underneath the loading screen. First painting these filtered layers
+ // on an attack can stall the raster worker for several refreshes.
+ const battle=startBoss?$('battle'):null
+ if(battle){battle.inert=true;battle.classList.add('preparing')}
+ try{await api.waitFrames(startBoss?2:3)}
+ finally{if(battle){battle.classList.remove('preparing');battle.inert=false}}
  if(!startBoss)clock=0
  if(mode==='Boss'&&params.has('formation'))bossUI.survey()
  if(startup.failedAssets.length){

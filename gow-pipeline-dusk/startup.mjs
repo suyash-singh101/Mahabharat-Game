@@ -47,8 +47,8 @@ export function createStartup({ onAssetError } = {}) {
     environmentAndTerrain: [base, base + span * 0.14],
     stageAndCast: [base + span * 0.14, base + span * 0.64],
     hostShadowBake: [base + span * 0.64, base + span * 0.74],
-    shaderCompile: [base + span * 0.74, base + span * 0.88],
-    reflectionBake: [base + span * 0.88, base + span * 0.94],
+    reflectionBake: [base + span * 0.74, base + span * 0.80],
+    shaderCompile: [base + span * 0.80, base + span * 0.94],
     firstPlayableFrame: [base + span * 0.94, 1],
   }
 

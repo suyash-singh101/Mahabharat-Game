@@ -144,7 +144,13 @@ export function createStage() {
   function dispose() {
     scene.traverse((child) => {
       child.geometry?.dispose()
-      child.material?.uniforms?.sheet?.value.dispose()
+      const sheet = child.material?.uniforms?.sheet?.value
+      if (sheet) {
+        sheet.dispose()
+        // Each cel owns its paint canvas. Release the full-size 2D backing
+        // store at the cut, even if a render list still refers to the mesh.
+        if (sheet.isCanvasTexture) sheet.image.width = sheet.image.height = 0
+      }
       child.material?.dispose()
     })
   }

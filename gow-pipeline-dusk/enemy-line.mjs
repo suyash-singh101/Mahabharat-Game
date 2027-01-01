@@ -172,7 +172,7 @@ export function buildArmy(company){
    const k=Math.max(.94,m.size)*range
    views[name]={target,pos:[target[0]+k*sin(yaw),target[1]+raise,target[2]+k*cos(yaw)]}
  }
- function populate({old,fresh,index,depth,rows,files,line,weapons,beasts,lance,shadow,formation,soil}){
+ async function populate({old,fresh,index,depth,rows,files,line,weapons,beasts,lance,shadow,formation,soil}){
   sets.push({old,fresh})
   const groups=new Map(),lines=[]
   function reserve(k,d,v,copy,phase){
@@ -211,7 +211,7 @@ export function buildArmy(company){
     reserve('Lance',index===0?2:0,0,{...weapons[i],y:weapons[i].y+.033},phase)
    }
   }
-  company?.dress({fresh,formation,soil,index,depth},lines,table)
+  await company?.dress({fresh,formation,soil,index,depth},lines,table)
   for(let i=0;i<beasts.length;i++){
    const m={...beasts[i]}
    if(index===1&&i%3===0){

@@ -208,32 +208,34 @@ function formation(id,lead,hz,breakAway=false){
  while(s.age+1e-8<lead)step(tick,false)
  press('burst')
  const hits=[],sweeps=[]
- let time,castAt,grip=0,escape,avoided=false
- for(let i=0;i<hz*2.6;i++){
+ let time,castAt,grip=0,escape
+ for(let i=0;i<hz*3.2;i++){
    const ev=step(1/hz,false)
    const a=s.action
    if(!a&&time==null)continue
    if(!a)break
+   if(id==='duel')assert(!a.groupSweep,'solo finish retains the close shot')
    time??=a.start
    const w=s.wave
    const weapon=cast.contacts.weapon
    for(const e of ev){
      if(e.type==='dodge')escape=e.time
-     if(e.type==='evaded')avoided=true
      if(e.type==='releaseSun'){
        assert.equal(s.charge,0,'the launch spends the Sun')
        assert(!castAt,'duplicated wave')
        castAt=e.time
        if(s.weapon==='mace'&&hz===120){
          const h=weapon.now[0]
-         assert(distance(h,e.point)<.008)
-         assert(Math.abs(h.y-weapon.r)<.026,'release at ground contact')
+         assert(h.distanceTo(e.point)<.008)
+         assert(Math.abs(e.time-a.start-a.hit)<.13,'release from the last sweep')
        }
      }
      if(e.type==='contact'){
        assert(e.point&&e.damage>0)
-       assert(!hits.some(x=>x.i===e.i),'double damage')
-       hits.push(e)
+       // Each turn of the gada, and then its wave, can reach a guard once.
+       const turn=s.weapon==='mace'?castAt?3:a.turn??0:0
+       assert(!hits.some(x=>x.i===e.i&&x.turn===turn),'double damage')
+       hits.push(Object.assign(e,{turn}))
        if(e.wave){
          assert(e.time>castAt+.03)
          if(hz===120)assert(Math.abs(distance(w.point,e.point)-w.radius)<.214,'travelling front')
@@ -246,13 +248,45 @@ function formation(id,lead,hz,breakAway=false){
  }
  assert(castAt&&grip<.001)
  assert(!hits[0].wave)
- assert.equal(hits.length,id==='duel'?1:3)
- assert.equal(sweeps.length,hits.length-1)
+ if(s.weapon==='mace'){
+   assert.equal(new Set(hits.map(e=>e.i)).size,id==='duel'?1:3,'everyone nearby is struck')
+   assert(hits.some(e=>!e.wave&&e.turn===0),'the first turn strikes before the wave')
+ }else{
+   assert.equal(hits.length,id==='duel'?1:3)
+   assert.equal(sweeps.length,hits.length-1)
+ }
  if(sweeps.length>1)assert(sweeps[0]<sweeps[1])
- if(s.weapon==='mace')assert(castAt-hits[0].time>.083,'club must finish the descent')
- if(breakAway)assert(escape<sweeps.at(-1)&&avoided&&s.charge>0,'dodge during wave travel')
+ if(s.weapon==='mace')assert(castAt-hits[0].time>.6,'the wave waits for the last sweep')
+ // Leaving the last sweep early cannot recall a wave already on its way.
+ if(breakAway)assert(escape>castAt&&escape<sweeps.at(-1),'dodge during wave travel '+[castAt,escape,sweeps])
  return hits.map(e=>[e.i,e.damage,+(e.time-time).toFixed(4)])
 }
+// The two flanking guards can be cut down on opposite sides of the
+// camera. Neither lock change should pull the eye behind the hero.
+function sweepCamera(hz){
+ start('kalikeya',{charge:100})
+ s.nextAttack=s.nextDanger=s.time+5
+ s.relief=[]
+ const heading=s.cameraYaw=Math.PI
+ Object.assign(s.hero,{x:0,z:0,yaw:0})
+ const line=[[0,1.7],[2,0],[0,-2]]
+ for(const [i,[x,z]] of line.entries())Object.assign(s.men[i],{x,z,hp:500,entering:false,delay:5})
+ s.foe=s.men[0]
+ s.targetUntil=s.time+3
+ press('burst')
+ step(1/hz,false)
+ if(!s.age)step(1/hz,false)
+ assert(s.action?.groupSweep,'include the rear file in the shot')
+ const attack=s.action
+ while(s.action===attack&&s.time-attack.start<3){
+   assert.equal(s.cameraYaw,heading,'hold the axis until recovery')
+   step(1/hz,false)
+ }
+ assert.notEqual(s.action,attack)
+ step(1/hz,false)
+ assert.notEqual(s.cameraYaw,heading,'return to the surviving target')
+}
+
 function empty(){
  const p=isolate('vanguard',0,1.92)
  s.charge=100
@@ -273,10 +307,11 @@ export function equipment(){
  wornGear()
  faithfulCuts()
  blades()
- for(const [id,t] of [['vanguard',.69],['wheel',.91],['gada',.94],['duel',0]]){
+ for(const [id,t] of [['vanguard',.69],['gada',.94],['duel',0]]){
    const base=formation(id,t,120)
    for(const hz of [15,30,60,144])assert.deepEqual(formation(id,t,hz),base)
  }
+ for(const hz of [15,30,45,60,120,144])sweepCamera(hz)
  formation('gada',.94,120,true)
  empty()
  game.clearInput()

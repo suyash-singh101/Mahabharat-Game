@@ -65,7 +65,8 @@ export function battleSound(flags){
     conch(air,air.destination)
     clips.conch=await air.startRendering()
   }
-  const ready=Promise.all([signal().catch(()=>{}),...Object.entries(atlas).map(async([id,file])=>{
+  let loading
+  const load=()=>loading??=Promise.all([signal().catch(()=>{}),...Object.entries(atlas).map(async([id,file])=>{
     try{
       const r=await fetch(file)
       if(!r.ok)throw Error(r.status)
@@ -83,7 +84,34 @@ export function battleSound(flags){
       if(!paused&&ctx.state==='suspended')ctx.resume().catch(()=>{})
       return
     }
-    try{ctx=new AudioContext({latencyHint:'interactive'})}catch{return}
+    prepare()
+    if(ctx&&!paused)ctx.resume().catch(()=>{})
+  }
+  // Some browsers enumerate the hardware synchronously in the constructor.
+  // Build at the clips' native rate, then open the default output asynchronously.
+  function prepare(asyncOutput=true){
+    if(ctx)return
+    const defer=asyncOutput&&typeof AudioContext.prototype.setSinkId==='function'
+    try{
+      ctx=new AudioContext(defer?{latencyHint:'interactive',sampleRate:48000,sinkId:{type:'none'}}
+                                :{latencyHint:'interactive'})
+    }catch{
+      if(defer)prepare(false)
+      return
+    }
+    if(defer&&ctx.sinkId?.type==='none'){
+      const silent=ctx
+      silent.setSinkId('').catch(()=>{
+        // A permissions policy can block sink selection. The ordinary
+        // constructor still plays through the browser's default output.
+        const resume=silent.state==='running'&&!paused
+        hush()
+        silent.close().catch(()=>{})
+        ctx=null
+        prepare(false)
+        if(resume)unlock()
+      })
+    }
     master=bus(ctx.destination,0)
     compressor=ctx.createDynamicsCompressor()
     for(const [name,v] of Object.entries({threshold:-9,knee:6,ratio:14,attack:.0028,release:.126}))compressor[name].value=v
@@ -105,7 +133,7 @@ export function battleSound(flags){
       far.connect(line).connect(pan).connect(space)
     }
     settings()
-    if(!paused)ctx.resume().catch(()=>{})
+    if(ctx.state==='running')ctx.suspend().catch(()=>{})
   }
   function settings(){
     if(!ctx)return
@@ -294,12 +322,13 @@ export function battleSound(flags){
         foley('drop',.82/(1+d*.192),rate,x,0,false,'door')
         break
       }
+      case 'gripSpear':foley('shaft',.84,rate,-.149);clip('catch',.73,.88);break
       case 'draw':clip('latch',.7,e.heavy?.79:1.413,-.102);if(e.heavy)clip('draw',2.313,1.046);break
       case 'loose':
         if(e.serial!==stamp||e.serial==null){
           foley('twang',e.charged?.629:.493,rate*(e.charged?.896:1.086),-.128,0,true)
           clip('catch',.93,1.119*rate,-.198)
-          clip('swing',e.burst?.799:e.charged?.68:.457,(e.charged?1.113:1.632)*rate,x)
+          clip('swing',e.charged?.68:.457,(e.charged?1.113:1.632)*rate,x)
           if(e.charged)clip('thunk',.914,1.41)
           stamp=e.serial
         }
@@ -328,9 +357,8 @@ export function battleSound(flags){
         const w=(e.primary?1:e.wave?.4:.553)*(heavy?1.06:.841)
         const pitch=rate*(full?.932:heavy?.964:1.036)
         const clash=e.kind==='block'
-        const surface=clash?e.club?'clash':'shield':iron?'club':rim||e.cart?'rim':e.action==='ram'?'shield':'blade'
+        const surface=e.weapon==='spear'?(clash?'embed':'pierce'):clash?e.club?'clash':'shield':iron?'club':rim||e.cart?'rim':e.action==='ram'?'shield':'blade'
         foley(surface,w*.913,pitch,x,0,true,clash?'guard':iron?'hit':'strike')
-        if(e.stored&&e.primary)foley('embed',.504,pitch,-x,.037)
         if(e.primary){
           if(heavy||iron)accent(full?.664:.437,x,false)
           if(!clash)clip('hit',full?.67:.493,rate*(iron?.624:rim?.764:.957),x,.006)
@@ -340,14 +368,21 @@ export function battleSound(flags){
       }
       case 'parry':case 'blocked':{
         const perfect=e.type==='parry'
-        const block=e.catches?'embed':s.mounted?'clash':s.weapon==='wheel'?'rim':s.weapon==='mace'?'shaft':'shield'
+        const block=e.blades?'clash':e.catches?'embed':s.mounted?'clash':s.weapon==='wheel'?'rim':s.weapon==='mace'?'shaft':'shield'
         foley(block,perfect?.752:.811,rate*(perfect?1.039:.962),x)
         if(perfect){
-          foley('clash',.728,rate*1.07,x,.009,true,'parry')
+          if(e.blades)clip('steel',.632,rate*1.101,x,.024)
+          else foley('clash',.728,rate*1.07,x,.009,true,'parry')
           clip('bright',.567,1.032*rate,-x,.034,effects,true);accent(.467,x)
         }else clip('guard',1.029,rate,x)
         break
       }
+      case 'lastEffort':
+        foley('wound',.63,.746,-.09)
+        foley('drop',.71,.81,-.24,.421,true,'door')
+        foley('shaft',.53,.719,-.361,.544,false,'guard')
+        quiet=ctx.currentTime+.79
+        break
       case 'clinch':clip('windup',1.1,.634,.283);clip('swing',.739,.386,.419,.421);break
       case 'lockImpact':foley('clash',.92,.736,.323,0,true,'parry');foley('shaft',.739,.854,-.293);accent(.706,0,true);break
       case 'lockBreak':clip('steel',.943,.678,.098);clip('swing',.617,.783,-.403,.628);break
@@ -364,6 +399,10 @@ export function battleSound(flags){
       case 'shatter':case 'wrecked':woodCrash(e.type==='wrecked'?1.24:.89,x);break
       case 'burst':clip('windup',1.937,.578);clip('steel',.743,.774,.172);break
       case 'sunGuard':clip('parry',.97,.822*rate,x);break
+      case 'quake':
+        clip('door',.79,.734);clip('drum',.83,.692,-.06)
+        clip('dust',1.19,.812,.03,.014)
+        break
       case 'releaseSun':{
         if(e.weapon==='mace'){
           clip('door',.882,.718)
@@ -408,10 +447,10 @@ export function battleSound(flags){
     for(const tone of Object.values(ambient))stop(tone)
     for(const key of Object.keys(ambient))delete ambient[key]
   }
-  function update(s,events,filmActive=false){
+  function update(s,events,film=null){
     if(!ctx||paused)return
     const now=ctx.currentTime
-    const inFilm=s.mode==='film'||filmActive
+    const inFilm=s.mode==='film'||!!film?.theatre
     const ending=s.mode==='end'
     if(s.mode==='title'){
       if(lastStage!=='title'||inFilm)hush()
@@ -435,22 +474,32 @@ export function battleSound(flags){
     const low=s.focus&&s.scene.kind==='ride'
     const action=s.prompt?.wait?.22:s.prompt?.65:low?.72:1
     const shift=clamp(s.speed/12.19,.61,1.28)
-    const power=silent?0:speechOn?.58:hushOn?.8:1
+    // Use the film clock until the final frame. During shader restoration
+    // hold the last gain, even if returning to the field takes longer.
+    const lead=s.mode==='film'&&film?.film===s.film&&film?.mod?.battleStart!=null&&
+      film.at>=film.mod.battleStart&&!film.card
+    const rise=lead?smooth(film.at,film.mod.battleRise,film.duration-.08):0
+    const power=lead?.12+.68*rise:silent?0:speechOn?.58:hushOn?.8:1
+    const fieldMuted=silent&&!lead
     // Leave room for a line when the player is still shooting through it.
     ease(effects.gain,flags.effects*(speechOn?.675:1),now,speechOn?.044:.148)
     ease(wind.frequency,action<1?1200+3250*action:15900,now,.131)
     ease(armies.gain,power,now,.104)
-    layer('field',silent?0:1.95*fade,.894)
-    layer('ranks',silent?0:(riding?.719:1.046)*fade,.95+.064*sin(s.time*.25))
-    layer('gallop',silent?0:.699*moving*struggle,shift*action)
-    layer('cart',silent?0:.267*moving*struggle,shift*max(.61,action))
+    layer('field',fieldMuted?0:1.95*fade,.894)
+    layer('ranks',fieldMuted?0:(riding?.719:1.046)*fade,.95+.064*sin(s.time*.25))
+    layer('gallop',fieldMuted?0:.699*moving*struggle,shift*action)
+    layer('cart',fieldMuted?0:.267*moving*struggle,shift*max(.61,action))
     const charging=s.id==='charge'||s.id==='road'||s.id==='boarding'||s.id==='pursuit'||s.id==='vanguard'||s.id==='chargeLane'
     let next=charging?'charge':'battle'
-    if(cut)next=ending?'last':''
+    // A campaign cut can start the next scene's drums before input is live.
+    // Keep this same loop through the black frame and GPU warm-up. A skip
+    // before the cue simply takes the ordinary gameplay path.
+    if(cut&&!lead)next=ending?'last':''
     else if(s.id==='fall')next='last'
     const duck=lost?.11:speechOn?.354:hushOn?.46:last&&s.id==='duel'?.127:1
     const weight=(charging?.83:1.118)*(low?.64:1)
-    arrange(next,weight,duck)
+    const level=lead ? .32+.68*rise : 1
+    arrange(next,weight*level,duck)
     if(!silent&&now>nextStep&&s.hp<26){
       nextStep=now+.862
       clip('thunk',.69,.487)
@@ -460,7 +509,7 @@ export function battleSound(flags){
   function tick(){if(!paused)clip('tip',.278,1.441)}
   addEventListener('pointerdown',unlock,true)
   addEventListener('keydown',unlock,true)
-  return {ready,unlock,pause,update,settings,tick,hush,
+  return {load,get ready(){return load()},prepare,unlock,pause,update,settings,tick,hush,
     get ctx(){return ctx},get output(){return master},get theme(){return theme},
     get active(){return live.size},get clips(){return Object.keys(clips)},get reduction(){return compressor?.reduction}}
 }

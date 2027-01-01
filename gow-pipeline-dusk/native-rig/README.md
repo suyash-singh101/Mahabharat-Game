@@ -16,25 +16,35 @@ The [original fight](../captures/Vanguard-Formation/Before/Vanguard.mp4) used 16
 
 ## Manual attacks
 
-**J** or left click makes one light cut. **L** or right click makes one heavy cleave. On touch, use **Light** and **Heavy**. Holding either button gives one strike. Tap again as the weapon lands to choose the next move. Waiting more than 0.56 seconds of combat time after contact resets the sequence.
+**J** or left click makes one light cut. **L** or Ctrl makes one heavy cleave. On touch, use **Light** and **Heavy**. Holding either button gives one strike. Tap again as the weapon lands to choose the next move. Waiting more than 0.56 seconds of combat time after contact resets the sequence.
 
 | Presses | Result |
 | --- | --- |
-| J J J | Cut, return cut, thrust. Delay the third tap by about a third of a second after the return hit for a low feint. |
+| J J J | Three linked cuts. Start close for the shorter combination or step in from outside guard for a wider arc. |
 | J J L | Cut, return cut, shield ram. |
 | J L | Opening cut into a rising strike. |
 | L J or L L | Cleave into pursuit or a heavy overhead blow. |
-| K then J or L | Deflect on the gold flash and counter with a light or heavy strike. |
+| K then J or L | Deflect on the gold flash, then drive the shield forward with a light or heavy counter. |
 
-Use **WASD** to move, **Space** to dodge a red thrust and **K** to block. Guard and dodge can replace a queued attack. **U** spends the full sun meter on one sweep. **E** finishes one exposed opponent. Press **P** to open the [moves panel](../captures/Vanguard/Controls.jpg). [Touch controls](../captures/Vanguard/Touch.jpg) use the same actions.
+Use **WASD** to move and **Space** to dodge a red thrust. Hold **Shift** to run. Right click or press **K** to deflect, then hold to guard. Middle click locks the target. Scroll or press **Q** to change opponents. Guard and dodge can replace a queued attack. **U** spends the full sun meter on one sweep. **E** finishes one exposed opponent. Press **P** to open the [moves panel](../captures/Vanguard/Controls.jpg). [Touch controls](../captures/Vanguard/Touch.jpg) use the same actions.
 
-## Light and heavy attack timing
+## Sword and shield timing
+
+[The shared move table](sword-forms.mjs) controls the campaign, Vanguard trial and individual duels. The opening distance selects the Ryse take. A buffered follow-up uses the matching return and third strike even when the first enemy recoils. The simulation samples the original joints and pelvis at fractional frames. A late follow-up blends from the current recovery pose.
+
+| Opening | Local source clips | Source frames per second |
+| --- | --- | --- |
+| Advancing | 5922, 5379, 5391 | 28 |
+| Inside 2.38 metres or following a shield counter | 5775, 5766, 5767 | 29 |
+| Shield deflection and counter | 0053, 0054 from the fitted GoW rig | 30 with a timed lift |
+
+The incoming strike determines when the shield must reach its contact pose. An incoming low sword thrust first meets the low brace. Crossing sword cuts can still meet edge to edge. The counter uses the centre of the shield for collision and leaves the sword trail off.
+
+Run `python3 native-rig/fit-ryse.py` from `gow-pipeline-dusk` to regenerate the fitted tracks from the supplied local library. The generated module ships in the game bundle. From the repo root, `npm run check:journey` exercises both openings with the actual enemy and player rigs.
+
+## Earlier sword pacing comparison
 
 [Watch at 1080p60](../captures/Vanguard-Pace/Vanguard.mp4) · [Watch at 720p60](../captures/Vanguard-Pace/Vanguard-720p.mp4) · [Follow the contact log](../captures/Vanguard-Pace/Vanguard/replay.json)
-
-Abhimanyu's light and heavy swings, follow-ups and counters play at 75% of their previous speed in The Vanguard. Wind-up, contact, combo transitions and recovery use the same timing. The first light lands at 0.27 seconds, up from 0.20 seconds. The first heavy lands at 0.70 seconds, up from 0.53 seconds. These are measured contacts from the opening stance on the 120 Hz combat clock.
-
-Early follow-up taps still queue. The third light can use up to 8 cm more of its forward step to follow a recoiling guard. Enemy timing, hitstop, the solar sweep, finishers and the individual duels keep their previous settings.
 
 ## Earlier heavy attack timing
 

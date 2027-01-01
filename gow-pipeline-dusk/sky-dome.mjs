@@ -1,3 +1,6 @@
+import {withLocalFiles} from './delivery/client.mjs'
+import {SurfaceLoader} from './delivery/surfaces.mjs'
+import {yieldTask} from './akasha/loading.mjs'
 import {weather,stormField} from './akasha/squall.mjs'
 import {distantAir} from './akasha/far-air.mjs'
 import {cloudLight} from './akasha/shelf.mjs'
@@ -7,29 +10,41 @@ import veilURL from './sky-veil.png?url'
 
 // Linear HDR panorama, packed in logarithmic channels by akasha/pack.mjs.
 // The advected veil is still the locally integrated ice cloud field.
-const loader=new THREE.TextureLoader()
-function response(url,verticalWrap){
-  let texture
-  const ready=new Promise((resolve,reject)=>{
-    texture=loader.load(url,resolve,undefined,reject)
-  })
+const loader=new SurfaceLoader()
+async function response(url,verticalWrap){
+  const texture=await loader.loadAsync(url)
   texture.wrapS=THREE.RepeatWrapping
   texture.wrapT=verticalWrap
   texture.colorSpace=THREE.NoColorSpace
   texture.anisotropy=2
-  return [texture,ready]
+  return texture
 }
 let field,veil,decks,skyReady
 // The local viewer installs its URL resolver before creating the scene.
 export function cloudsReady(){
   if(skyReady)return skyReady
-  const [panorama,fieldReady]=response(fieldURL,THREE.ClampToEdgeWrapping)
-  const [turbulence,veilReady]=response(veilURL,THREE.RepeatWrapping)
-  veil=turbulence;field=panorama
-  veil.name='Ice filaments • coverage and edge turbulence'
-  field.name='Southwest storm • logarithmic radiance'
-  skyReady=Promise.all([fieldReady,veilReady,weather().then(d=>{decks=d})]).then(()=>decks.solar)
+  skyReady=Promise.all([
+    response(fieldURL,THREE.ClampToEdgeWrapping),
+    withLocalFiles([veilURL],([url])=>response(url,THREE.RepeatWrapping)),
+    weather()
+  ]).then(([panorama,turbulence,weather])=>{
+    veil=turbulence;field=panorama;decks=weather
+    veil.name='Ice filaments • coverage and edge turbulence'
+    field.name='Southwest storm • logarithmic radiance'
+    return decks.solar
+  })
   return skyReady
+}
+
+// The first reflection captures both the full HDR panorama and a
+// dense 3D cloud volume. Upload separately before PMREM renders six faces.
+export async function primeSky(renderer){
+  await cloudsReady()
+  for(const texture of [field,veil,decks.cloud,decks.noise]){
+    await texture.image?.decode?.().catch(()=>{})
+    renderer.initTexture(texture)
+    await yieldTask()
+  }
 }
 
 const SKY_W=1536,SKY_H=512,SKY_SLICES=32

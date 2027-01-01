@@ -1,15 +1,16 @@
+import {yieldTask} from './loading.mjs'
 // Local light transport for skinned combatants. The broad sky and metallic
 // reflection cones also see objects outside the eye frustum. We splat the
 // posed surface into a world-aligned clip volume, then build a small radiance
 // pyramid in the unused half of the irradiance atlas.
 import * as T from 'three'
-import {canopy} from './canopy.mjs'
+import {lightWriter,lightLevels as levels} from './light-upload.mjs'
+import {bakeCanopy} from './bake-light.mjs'
 
 const {min,max,floor,round,exp}=Math
 const V=(...p)=>new T.Vector3(...p)
 const span=66,row=span*4,slab=34*row,m=1/.104
 const offset=(x,y,z)=>4*x+y*row+z*slab
-const levels=[[64,0,0],[32,0,66],[16,34,66],[8,52,66]]
 const cache=new WeakMap()
 const dyes={
  skin:[.212,.091,.053],plate:[.119,.095,.063],gold:[.282,.149,.049],
@@ -120,7 +121,7 @@ function patches(o,tint){
      flatBones.set(tmpMat.elements,fi*16)
     }
    }
-   let minZ=bounds[0],maxZ=bounds[1]
+   let minZ=bounds[0],maxZ=bounds[1],minX=bounds[2],maxX=bounds[3],minY=bounds[4],maxY=bounds[5]
    for(let i=0;i<dataLen;){
      const r=data[i++],gCol=data[i++],hCol=data[i++],idx3=data[i++]
      let x=data[i++],y=data[i++],z=data[i++]
@@ -142,6 +143,10 @@ function patches(o,tint){
      const vx=(a-ox)*m+.5,vy=(b-oy)*m+.5,vz=(c-oz)*m+.5
      if(vx<1||vy<1||vz<1||vx>=64||vy>=32||vz>=64)continue
      const ix=vx|0,iy=vy|0,iz=vz|0
+     if(ix<minX)minX=ix
+     if(ix+1>maxX)maxX=ix+1
+     if(iy<minY)minY=iy
+     if(iy+1>maxY)maxY=iy+1
      if(iz<minZ)minZ=iz
      if(iz+1>maxZ)maxZ=iz+1
      const k=4*ix+iy*row+iz*slab
@@ -168,6 +173,7 @@ function patches(o,tint){
      densityArr[ksr+4]+=r*q;densityArr[ksr+5]+=gCol*q;densityArr[ksr+6]+=hCol*q;densityArr[ksr+7]+=q
    }
    bounds[0]=minZ;bounds[1]=maxZ
+   bounds[2]=minX;bounds[3]=maxX;bounds[4]=minY;bounds[5]=maxY
  }
  table.set(key,inject)
  return inject
@@ -205,10 +211,9 @@ function gather(field,half,level){
  }
 }
 
-export function voxelLight(renderer,stage,gi){
+export async function voxelLight(renderer,stage,gi){
  const u=gi.sharedUniforms,atlasA=u.uProbeVolume.value
- stage.root.updateWorldMatrix(true,true)
- canopy(stage.root,atlasA)
+ await bakeCanopy(stage.root,atlasA)
  // Ping-pong the 3D irradiance atlas so texSubImage3D never stalls on an
  // in-flight frame reading the previous frame's voxel slab.
  const atlasB=new T.Data3DTexture(atlasA.image.data.slice(),atlasA.image.width,atlasA.image.height,atlasA.image.depth)
@@ -229,23 +234,33 @@ export function voxelLight(renderer,stage,gi){
  const density=new Float32Array(half.length)
  const source=new T.Data3DTexture(half,span,34,100)
  source.type=T.HalfFloatType
- const destination=V(span,0,0)
+ const writeLight=lightWriter(renderer,source)
  const hero=stage.nativeHero.root
- const cast=new Set([hero,stage.hero.root,stage.silk.mesh,...stage.hem.meshes,
+ const cast=new Set([hero,stage.hero?.root,stage.silk.mesh,...stage.hem.meshes,
    ...stage.fight.unit.map(a=>a.group),...stage.fight.foes.map(a=>a.group)])
  for(const o of stage.root.children)if(o.name==='Shattered sun dhal')cast.add(o)
  const focus=V(),actorPos=V()
- const bounds=new Int32Array(2)
+ const bounds=new Int32Array(6)
  let prevMinZ=0,prevMaxZ=65
  let ox=0,oy=0,oz=0
  let batchActors=[],batchMid=0
- function feed(o){
+ function feed(o,prepare=false){
   if(!o.isMesh||o.isInstancedMesh||o.material?.transparent||!o.layers.isEnabled(0))return
   const tint=finish(o)
-  if(tint)patches(o,tint)(o,density,ox,oy,oz,bounds)
+  if(!tint)return
+  const inject=patches(o,tint)
+  if(!prepare)inject(o,density,ox,oy,oz,bounds)
+ }
+ // The first contact with a new guard should only update joint positions.
+ // Build the rest-space cells for every weapon and actor under the loader.
+ async function prewarm(){
+  for(const actor of cast){
+    actor?.traverse(o=>feed(o,true))
+    await yieldTask()
+  }
  }
  function beginSplat(limitRange){
-  const player=hero.visible?hero:stage.hero.root
+  const player=!stage.hero||hero.visible?hero:stage.hero.root
   if(!stage.poses?.active)player.updateWorldMatrix(true,false)
   focus.setFromMatrixPosition(player.matrixWorld)
   nextOrigin.set(round(focus.x*m)-32,round(focus.y*m)-4,round(focus.z*m)-32).multiplyScalar(1/m)
@@ -255,7 +270,8 @@ export function voxelLight(renderer,stage,gi){
    density.fill(0,clearStart,clearEnd)
    half.fill(0,clearStart,clearEnd)
   }
-  bounds[0]=66;bounds[1]=-1
+  bounds[0]=bounds[2]=bounds[4]=66
+  bounds[1]=bounds[3]=bounds[5]=-1
   batchActors.length=0
   for(const actor of cast){
    if(!actor?.visible||actor.userData?.sleeping)continue
@@ -295,7 +311,7 @@ export function voxelLight(renderer,stage,gi){
   flip^=1
   const targetAtlas=flip?atlasB:atlasA
   u.uProbeVolume.value=targetAtlas
-  renderer.copyTextureToTexture(source,targetAtlas,null,destination)
+  writeLight(targetAtlas,bounds)
  }
  function update(toggles){
   const control=u.uGridControl.value
@@ -327,7 +343,7 @@ export function voxelLight(renderer,stage,gi){
    phase=0
   }
  }
- return {update,dispose(){
+ return {update,prewarm,dispose(){
   source.dispose()
   u.uProbeVolume.value=atlasA
   delete u.uProbeVolume.atlases

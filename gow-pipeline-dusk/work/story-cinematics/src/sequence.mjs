@@ -73,7 +73,7 @@ async function create(film){
 }
 export function sequence(id,campaign=false){
  if(id==='opening')return {...opening,id,name:'The thirteenth day',game:true,ring:'Prologue',mixFor:()=>asset('prologue.m4a'),createSequence:opening.createOpening}
- const source=campaign&&id==='order'?'orderGame':id
+ const source=campaign&&films[id+'Game']?id+'Game':id
  let film=films[source]
  // In the campaign Sanjaya recalls the effort underneath his words.
  // The standalone version has just shown it in the previous chapter.
@@ -87,5 +87,5 @@ export function sequence(id,campaign=false){
   mixFor:()=>asset(source+'.m4a'),
   fade:t=>ease(t,0,id==='lament'?1.93:.16)*(1-ease(t,duration-(id==='lament'?2.27:id==='stand'?.41:.26),duration))}
 }
-export const library=['opening',...Object.keys(films).filter(id=>id!=='orderGame')].map(id=>sequence(id))
+export const library=['opening',...Object.keys(films).filter(id=>!id.endsWith('Game'))].map(id=>sequence(id))
 export const campaign=library.filter(x=>x.game).map(x=>sequence(x.id,true))

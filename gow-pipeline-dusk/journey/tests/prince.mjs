@@ -9,11 +9,15 @@ export function playPrince({game,hz,defend,fire,difficulty='warrior',mode='mixed
  const {s}=g
  g.options.interludes=true
  g.start({version:1,id:'prince',hero:{x:0,z:0,yaw:0},hp:100,time:2,elapsed:2,charge,lane:0,meters:378,...initial})
- let next=-1,last,k=0,held=false,entered=false,recovered=false
+ let next=-1,last,k=0,release=-1,held=false,entered=false,recovered=false
  const tap=key=>{g.press(key);g.press(key,false)}
  const beats=[],hits=[]
  let broadhead=false,atRelease=null,atImpact=null,entryHP
  for(let i=0;i<48*hz&&s.id==='prince'&&s.mode==='play';i++){
+   if(release>=0&&(s.time>=release||s.challenge)){
+     g.press('light',false)
+     release=-1
+   }
    if(s.challenge&&!entered){
      entered=true
      assert.equal(s.riders[0].hp,0)
@@ -25,20 +29,23 @@ export function playPrince({game,hz,defend,fire,difficulty='warrior',mode='mixed
      if(!assisted){
        if(p.effect==='split'&&p.left<p.limit-(late?p.limit-.17:.336)&&defend)tap('guard')
        if(p.effect==='broadhead'&&age>.339){
-         if(!held){g.press('heavy');held=true}
+         if(!held){g.press('light');held=true}
          else if(fire&&p.armed&&p.left<(late?.101:p.limit-1.243)){
-           g.press('heavy',false)
+           g.press('light',false)
            held=false
          }
        }
      }
-   }else if(held){g.press('heavy',false);held=false}
+   }else if(held){g.press('light',false);held=false}
    else if(!s.challenge){
      const d=s.danger,dt=d?.at-s.time
      if(d!==last&&dt>=0&&dt<.179){tap(d.red?'dodge':'guard');last=d}
-     else if(s.time>=next&&!s.freeze&&s.rider?.hp){
+     else if(release<0&&s.time>=next&&!s.freeze&&s.rider?.hp){
        const heavy=mode==='break'&&s.stamina>=19||k++%3===0||s.rider.guard>s.time
-       tap(mode==='heavy'?'heavy':mode==='light'?'light':s.charge>=100?'burst':heavy?'heavy':'light')
+       if(mode==='heavy'||mode!=='light'&&heavy){
+         g.press('light')
+         release=s.time+(mode==='break'?.69:.42)
+       }else tap('light')
        next=s.time+.145
      }
    }

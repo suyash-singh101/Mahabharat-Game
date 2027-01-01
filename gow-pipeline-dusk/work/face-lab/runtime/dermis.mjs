@@ -1,16 +1,17 @@
+import {SurfaceLoader} from '../../../delivery/surfaces.mjs'
 // Preserve the native diffusion, lights, fog, shadow pass and skin tag.
 // The muscle fields move the mesh. Deformation gradients here determine how
 // much of a fine wrinkle to show, in mm at the surface, between samples.
 import {loadStroma} from './stroma.mjs'
 import {patch as cheekLight} from './cheek-light.mjs'
 import {margins} from './aperture.mjs'
-import {TextureLoader,RepeatWrapping,NoColorSpace} from 'three'
+import {RepeatWrapping,NoColorSpace} from 'three'
 let texture,pending
 const defaultCuticle='./'+'cuticle.png'
 export function loadCuticle(url){
  if(pending)return pending
  const src=url??new URL(defaultCuticle,import.meta.url).href
- return pending=Promise.all([new TextureLoader().loadAsync(src),loadStroma()]).then(([t])=>{
+ return pending=Promise.all([new SurfaceLoader().loadAsync(src),loadStroma()]).then(([t])=>{
    t.flipY=false;t.wrapS=t.wrapT=RepeatWrapping;t.anisotropy=4;t.colorSpace=NoColorSpace
    t.name='Lab • 72 mm follicle and oil field';texture=t;return t
  })
@@ -19,8 +20,8 @@ export function loadCuticle(url){
 const interfaceGL=/* glsl */`
 uniform vec4 flDrive,flTissue,flMouth,flEye,flL,flR;
 varying vec3 flPose;
-uniform float flSim;
-varying vec4 flStress;
+uniform float flSim,flBattleWear;
+varying vec3 flStress;
 uniform float flUnfold;
 varying vec4 flLid;
 `
@@ -222,6 +223,25 @@ const skin=/* glsl */`
  roughnessFactor=mix(roughnessFactor,.61,flOverhang);
  roughnessFactor=mix(roughnessFactor,.527+.224*(tarsusGrain.a-.52),max(closed*.84,.94*flLid.a));
  
+ // Injuries are in the undeformed skin field, in mm. The cheek and
+ // brow can move independently without leaving the abrasions behind.
+ if(flBattleWear>0.){
+   vec2 p=a+vec2(noise*1.8,pitting*4.5);
+   float hurt=front*flBattleWear;
+   float bruise=flG(length((p-vec2(-39.,14.))*vec2(.045,.074)));
+   float dark=flG(length((p-vec2(38.,10.))*vec2(.056,.097)));
+   float graze=flG(length((p-vec2(23.,49.))*vec2(.057,.053)));
+   float trail=p.y+.68*(abs(p.x)-39.)-mix(20.,31.,step(0.,p.x));
+   float slash=flG(trail*.397)*flG((abs(p.x)-39.)*.049);
+   float chips=flG((trail-5.)*.91)*flG((abs(p.x)-44.)*.069);
+   float browMark=flG((p.x-37.-.48*(p.y+23.))*.42)*flG((p.y+23.)*.065);
+   float chinMark=flG((p.x+16.+.25*(p.y-59.))*.45)*flG((p.y-59.)*.067);
+   float grind=flSaturate((.89*bruise+.62*dark+.48*graze)*(.96+.54*noise));
+   float marks=flSaturate(slash+.61*chips+browMark+.87*chinMark);
+   diffuseColor.rgb*=mix(vec3(1.),vec3(.43,.22,.32),hurt*grind);
+   diffuseColor.rgb*=mix(vec3(1.),vec3(.428,.038,.032),hurt*marks);
+   roughnessFactor+=hurt*(.12*grind-.174*marks);
+ }
  // A lip under compression loses tiny highlights before sweating.
  diffuseColor.rgb*=exp2(vec3(.041,-.123,-.088)*front*max(0.,-hydro*3.));
 
@@ -248,7 +268,7 @@ export function dermis(s,u){
  if(!bind)throw Error('Missing portrait bind coordinates')
  // portRest stays locked to pigment. flPose contains the actual fitted
  // surface in the same frame, immediately before the head skeleton.
- v=interfaceGL+'attribute vec4 faceLid; attribute vec4 faceStress; attribute vec3 faceRest;\n'+v
+ v=interfaceGL+'attribute vec4 faceLid; attribute vec3 faceStress; attribute vec3 faceRest;\n'+v
    .replace(/portRest\s*=[^;]+;/,'portRest='+bind.replaceAll('position','faceRest')+';')
    .replace('#include <skinning_vertex>',`
      flStress=faceStress*flSim;
@@ -286,8 +306,8 @@ export function dermis(s,u){
    .replace('4.23,amount*.48','3.94,amount*.37')
    .replace('1.54,amount*.81','1.66,amount*.66')
    .replace('1.36*strain','1.04*strain')
-   .replace('(.066+.294*glossZone)','(.066+.32*glossZone)')
-   .replace('mix(broad,nl,.36)','mix(broad,nl,.22)')
+   .replace('(.066+.294*glossZone)','(.054+.235*glossZone)')
+   .replace('mix(broad,nl,.36)','mix(broad,nl,.32)')
    .replace('#include <lights_physical_fragment>',skin+'\n#include <lights_physical_fragment>')
    .replace('PhysicalMaterial oil = m;',`
      // Average the surface over a wider footprint for the diffuse oil
@@ -296,7 +316,7 @@ export function dermis(s,u){
      result.directSpecular=mix(result.directSpecular,priorSpecular+first,.58*gowSkinMask);
      PhysicalMaterial oil = m;`)
    .replace('vec3 totalSpecular =',`reflectedLight.directSpecular*=(1.-.397*flLid.a)*(1.-.87*flOverhang); reflectedLight.indirectSpecular*=(1.-.336*flLid.a)*(1.-.825*flOverhang); vec3 totalSpecular =`)
-   .replace('mix(.337,.243,glossZone)','mix(.369,.196,glossZone)')
+   .replace('mix(.337,.243,glossZone)','mix(.377,.24,glossZone)')
  s.vertexShader=v;s.fragmentShader=f
  if(u.flSpread)cheekLight(s,u.flSpread)
 }

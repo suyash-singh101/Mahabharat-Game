@@ -173,7 +173,7 @@ for(const hz of [30,45,60,90,120,144]){
   }
  }
  assert.equal(cursor,replayInputs.length)
- assert.deepEqual(swings,['cut','return','ram','riposte','return','thrust','punish','pursue','cleave'])
+ assert.deepEqual(swings,['cut','return','ram','riposte','cut','return','cleave','punish','cut'])
  const {hp,state,defended,evaded,life}=f.status()
  console.log(hz,state,hp,life,hits.length,defended,evaded)
  assert.equal(state,'won')
@@ -235,23 +235,26 @@ for(let i=0;i<60*25&&f.status().state==='fighting';i++)tick(1/60)
 const loss=f.status()
 console.log('loss',loss.hp,loss.time)
 assert.equal(loss.state,'lost')
-f.enter(3)
-assert.equal(f.status().hp,100)
-f.bout.input('back',true)
-for(let i=0;i<60&&f.status().range<2.30;i++){
-  // Frame the spearman head-on so S retreats directly out of reach.
-  const {hero,foe}=f.bout.s
-  camera.lookAt(camera.position.clone().add(v(foe.x-hero.x,0,foe.z-hero.z)))
-  tick(1/60)
+// The advancing spear guard can walk back into the longer Ryse arc.
+// Retreat further to check the same swing misses outside its actual reach.
+for(const [range,expected] of [[2.3,1],[3.1,0]]){
+ f.enter(3)
+ assert.equal(f.status().hp,100)
+ f.bout.input('back',true)
+ for(let i=0;i<115&&f.status().range<range;i++){
+   const {hero,foe}=f.bout.s
+   camera.lookAt(camera.position.clone().add(v(foe.x-hero.x,0,foe.z-hero.z)))
+   tick(1/60)
+ }
+ f.bout.input('back',false)
+ assert(f.status().range>=range)
+ if(!expected)summary.missRange=f.status().range
+ press('light')
+ let swings=0
+ for(let i=0;i<45;i++)swings+=tick(1/60).filter(e=>e.type==='swing').length
+ assert.equal(swings,1)
+ assert.equal(f.status().total,expected)
 }
-f.bout.input('back',false)
-summary.missRange=f.status().range
-assert(summary.missRange>=2.30)
-press('light')
-let swings=0
-for(let i=0;i<45;i++)swings+=tick(1/60).filter(e=>e.type==='swing').length
-assert.equal(swings,1)
-assert.equal(f.status().total,0)
 summary.idleLossSeconds=loss.time;summary.miss=true
 f.enter(3)
 f.bout.input('guard',true)

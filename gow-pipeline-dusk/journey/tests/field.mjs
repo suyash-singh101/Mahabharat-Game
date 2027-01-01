@@ -49,7 +49,7 @@ for(const [i,o] of fight.unit.entries())shoes(o.model,i)
 const stage={hero,nativeHero,root,fight}
 const prince={driver:{root:new T.Group()},vehicle:{wheels:[new T.Group()]},cart:new T.Group()}
 const world={stage,scene,soil,camera,reset(){},feet:soil,prince,cars:[]}
-const cast=company(world)
+const cast=await company(world)
 const game=campaign({difficulty:'warrior'})
 game.connect(cast)
 const s=game.s

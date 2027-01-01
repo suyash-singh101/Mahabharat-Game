@@ -1,3 +1,4 @@
+import {grove} from '../akasha/woods.mjs'
 import {sites} from '../akasha/hearths.mjs'
 import {archerPosts,flankPosts,rimPosts,coordinate} from './hazards.mjs'
 import {smooth,clamp,mix,tau} from './math.mjs'
@@ -6,9 +7,9 @@ const {sin,cos,hypot,atan2,abs,max,min}=Math
 const rnd=i=>{const x=sin(i*12.13+1)*2714.731;return x-Math.floor(x)}
 const last=Object.keys(ranks)
 const obstacles=[
-  ...sites.filter(([x,z])=>hypot(x,z)<14).map(([x,z,r])=>[x,z,1.23*r+.48]),
-  ...[...archerPosts,...flankPosts,...rimPosts].map(p=>[p.x,p.z,1.129]),
-  [6.21,3.578,1.832],[9.662,-6.47,2.15],
+  ...sites.filter(([x,z])=>hypot(x,z)<20).map(([x,z,r])=>[x,z,1.23*r+.48]),
+  ...[...new Set([...archerPosts,...flankPosts,...rimPosts])].map(p=>[p.x,p.z,1.129]),
+  ...grove.map(([x,z,r],i)=>[x,z,i===6?2.61:1.33*r+.61]),
 ]
 export function edge(s){
   const i=last.indexOf(s.id),to=ranks[s.id]??10
@@ -19,11 +20,18 @@ export function edge(s){
 // shield tied to him, even when the camera reverses across the field.
 const men=[]
 for(let row=0;row<2;row++){
-  const count=row?52:43
-  for(let i=0;i<count;i++){
+  // Leave lanes between ranks. Each group has its own line, with a
+  // stagger in the second row. The two dressed northern companies
+  // already occupy their own arcs behind the archers.
+  const bands=14
+  for(let i=0;i<bands*5;i++){
     const key=203*row+i+1490,seed=rnd(key)
-    const a=tau*(i+(row?.491:.177)+seed*.121)/count
-    const dx=sin(a),dz=cos(a),dr=row*1.429+.228*(rnd(key*2)-.44)
+    const band=Math.floor(i/5),slot=i%5
+    const a=tau*(band+.184+.172*rnd(601+band))/bands+(slot-2+(row?.46:0)+seed*.114)*.076
+    const dx=sin(a),dz=cos(a)
+    const north=abs(atan2(dx,-dz))
+    if(north>.245&&north<1.247)continue
+    const dr=row*1.2+.41*rnd(611+band)+.129*(rnd(key*2)-.36)
     // Leave the existing archer stations and the fires accessible across
     // the complete inward march, including at the smaller final radius.
     if(obstacles.some(([x,z,r])=>{
@@ -117,10 +125,12 @@ export function closingFile(s,put){
     f.x=x;f.z=z
   }
   spread(bull,front)
+  const safe=Math.max(s.radius??0,0)+4.75
   for(const {on,key,seed,x,z,size} of men){
     if(!on)continue
     const yaw=atan2(h.x*.576-x,h.z*.576-z)+.163*(seed-.5)
-    put(key,seed,x,z,yaw,size)
+    const outside=max(1,safe/max(.1,hypot(x,z)))
+    put(key,seed,x*outside,z*outside,yaw,size)
   }
 }
 function sway(t,k){return sin(.713*t+k)*.612+sin(1.622*t-k)*.388}

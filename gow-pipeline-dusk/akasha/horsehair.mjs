@@ -32,18 +32,18 @@ const filament=/*glsl*/`
 `
 export function horsehair(white,gi){
  const m=new T.MeshStandardMaterial({name:'Equine • locks',roughness:.654,vertexColors:true,side:T.DoubleSide})
- m.customProgramCacheKey=()=> 'mane.filament.3.'+Number(white)
+ m.customProgramCacheKey=()=> 'mane.filament.4.'+Number(white)
  m.onBeforeCompile=s=>{
    s.uniforms.uWaveShine={value:white?.838:.933}
    s.uniforms.uCurl={value:new T.Vector4(.793,.56,.477,1)}
    s.vertexShader=`
     attribute vec4 yarn;
-    attribute vec3 pull;
+    attribute vec2 pull;
     varying vec3 comb,vFilament;
     varying float escape;
    `+s.vertexShader.replace('#include <skinnormal_vertex>',`
     #include <skinnormal_vertex>
-    comb=mat3(modelViewMatrix)*mat3(skinMatrix)*pull;
+    comb=mat3(modelViewMatrix)*mat3(skinMatrix)*vec3(pull,1.);
     vFilament=yarn.xyz;
     escape=yarn.w;
    `)

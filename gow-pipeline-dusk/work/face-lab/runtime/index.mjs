@@ -2,7 +2,8 @@
 // buffers, facial channels, eye rotations and the lab's own material uniforms.
 import {direct,temperament} from './acting.mjs'
 import {arc,clamp,ease,mix} from './math.mjs'
-import {bindPortrait,findPortrait,fittings,visible} from './rig.mjs'
+import {prepareSkin} from './fields.mjs'
+import {bindPortrait,preparePortrait,findPortrait,fittings,visible} from './rig.mjs'
 
 function memory(){
  const clocks=new Map()
@@ -104,11 +105,104 @@ export function attachFaces(cast,options={}){
    try{return mixer(s)}finally{for(const {o,w} of aliases)o.morphTargetInfluences=w}
  }
  const hero=actors[0]
- const state={level:options.level||null,fitLids:options.fitLids,cpuDeform:options.cpuDeform!==false,subject:options.subject||'hero',simulation:options.simulation||{},enabled:options.enabled!==false,rendering:options.rendering!==false,acting:!!options.acting,probe:null,actors,mixOnce,prepare,update,reset,dispose}
+ const state={level:options.level||null,fitLids:options.fitLids,cpuDeform:options.cpuDeform!==false,subject:options.subject||'hero',simulation:options.simulation||{},enabled:options.enabled!==false,rendering:options.rendering!==false,acting:!!options.acting,probe:null,actors,mixOnce,prepare,prewarm,update,reset,dispose}
+ // Fit foreground opponents before their first close-up. Binding
+ // creates the contact fields and material variants, independent of pose.
+ async function prewarm(s,yieldTask){
+   await prepareSkin(hero)
+   await yieldTask()
+   hero.rig??=await preparePortrait(hero)
+   const near=actors.filter(a=>['guard','archer','driver'].includes(a.kind))
+   for(const a of near){
+     await yieldTask()
+     await prepareSkin(a)
+     a.rig??=await preparePortrait(a)
+     await yieldTask()
+     a.rig.deform(s,state.rendering,null,state.simulation,false,false)
+     a.rig.recover()
+     a.tissue=null
+   }
+   if(!state.cpuDeform)return
+   await yieldTask()
+   await hero.rig.prepareDetails(state.simulation,yieldTask)
+   // Exercise a blink and a braced jaw before combat. A resting face
+   // doesn't touch the lid, cheek or oral contact paths. Use private
+   // timing and restore every shared animation channel after sampling.
+   const portraits=[hero,...near]
+   function fit(a,sample,held,i=0){
+     if(held&&(!visible(a.face)||!visible(a.socket)))return
+     a.rig.recover()
+     const {morphTargetInfluences:w,morphTargetDictionary:d}=a.face
+     const saved=w.slice(),tissue=a.tissue
+     try{
+       a.tissue=null
+       sample.elapsed=i/60
+       if(d.Blink!=null)w[d.Blink]=.19*(i%5+1)
+       if(d.Guard!=null)w[d.Guard]=i%2?.9:.22
+       if(d.Cry!=null)w[d.Cry]=((i+1)%4)*.21
+       if(d.Brace!=null)w[d.Brace]=(i%3)*.25
+       a.rig.deform(sample,state.rendering,a===hero?'live':null,state.simulation,true,true)
+     }finally{
+       a.rig.recover()
+       for(let i=0;i<w.length;i++)w[i]=saved[i]
+       a.tissue=tissue
+     }
+   }
+   function closeUps(held){
+     const sample={...held}
+     for(const a of portraits)fit(a,sample,true)
+   }
+   closeUps.prime=async()=>{
+     const sample={...s}
+     for(const a of portraits){
+       const count=a===hero||a===near[0]?12:1
+       for(let i=0;i<count;i++){
+         await yieldTask()
+         fit(a,sample,false,i)
+       }
+     }
+   }
+   return closeUps
+ }
  function prepare(){
    for(const a of actors)a.rig?.recover()
  }
+ // One shared idle slot for the hero and the closest approaching portrait.
+ // Never put speculative work on the presentation path or queue a backlog.
+ let idle=null,nextFace,nextHero,lastRead=0
+ const idleOptions={timeout:22}
+ // Some WebKit builds have no idle callbacks. Keep those reads outside
+ // the frame loop too, with one pending timer and a short time budget.
+ const idleAPI=typeof requestIdleCallback==='function'
+ const timerSlice={timeRemaining:()=>0,didTimeout:true}
+ function prefetch(deadline){
+   idle=null
+   if(!nextHero&&!nextFace)return
+   const spare=deadline.timeRemaining()
+   const start=performance.now()
+   // On a busy display even a whole melee exchange can pass without a
+   // usable idle deadline. Allow one short, bounded slice in that case.
+   // Chrome can also fire a callback with almost no time left *before*
+   // the timeout, so measure the gap between reads as well.
+   const late=state.simulation.lateFrame
+   const overdue=late?start-lastRead>=60:deadline.didTimeout||start-lastRead>=idleOptions.timeout
+   if(spare<1.5&&!overdue)return
+   lastRead=start
+   const limit=!idleAPI?.35:late?(spare<1.5?.3:.65):1.8
+   if(!nextHero){
+     nextFace(start+Math.min(limit,.55))
+     return
+   }
+   // A hidden hero's dense bank is several times the size of a driver's.
+   // Give it a slice every available refresh. Both reads share a deadline
+   // and leave at least a millisecond for browser work.
+   const budget=Math.min(limit,spare<1.5?.9:spare-1)
+   nextHero(start+budget*(nextFace ? .75 : 1),true)
+   if(nextFace&&performance.now()<start+budget)nextFace(start+budget)
+ }
  function reset(){
+   if(idle!==null){if(idleAPI)cancelIdleCallback(idle);else clearTimeout(idle)}
+   idle=null;nextHero=nextFace=null;lastRead=performance.now()
    events.reset()
    for(const a of actors){
      a.rig?.restore()
@@ -120,6 +214,7 @@ export function attachFaces(cast,options={}){
  function update(s,frameEvents=[]){
    events.observe(s,frameEvents)
    const camPos=options.camera?.position
+   let candidate,distance=25
    for(const a of actors){
      if(!state.enabled){a.rig?.restore();a.current=null;continue}
      if(!visible(a.face)||!visible(a.socket)){
@@ -129,17 +224,22 @@ export function attachFaces(cast,options={}){
        continue
      }
      const isHero=a.kind==='hero'
-     let distSq=0
+     let distSq=0,head
      if(camPos&&!isHero){
-       distSq=a.position().distanceToSquared(camPos)
+       head=a.position()
+       distSq=head.distanceToSquared(camPos)
        if(distSq>25){
          a.rig?.sync()
          continue
        }
      }
-     const nearClose=!isHero&&state.cpuDeform&&distSq<7.84
+     const nearClose=!isHero&&(state.cpuDeform||state.closeCast)&&distSq<7.84&&(!head||!options.inView||options.inView(head))
      if(!isHero&&!nearClose&&!state.acting&&!state.probe){
        if(a.rig){
+         // In a melee the closest head can be a fallen guard at the
+         // camera's feet. Prepare the opponent in the next reverse shot.
+         const score=a.kind==='guard'&&s.foe?.hp&&s.foe.i===a.i?-1:distSq
+         if(score<distance&&a.rig.readAhead){distance=score;candidate=a.rig.readAhead}
          a.current=a.rig.deform(s,state.rendering,null,state.simulation,false,false)
          a.legacy=a.current.source
        }
@@ -149,7 +249,7 @@ export function attachFaces(cast,options={}){
      if(!state.acting&&!state.probe){
        const level=state.subject===a.key||state.subject==='all'?state.level:null
        const baseFit=state.fitLids!==undefined?Boolean(state.fitLids):!!state.level
-       const fitLids=isHero?baseFit:(baseFit&&distSq<6.25)
+       const fitLids=isHero?baseFit:((baseFit||state.closeCast)&&distSq<6.25)
        const useCpu=isHero?(!!level||fitLids||state.cpuDeform):nearClose
        a.current=a.rig.deform(s,state.rendering,level,state.simulation,fitLids,useCpu)
        a.legacy=a.current.source
@@ -158,6 +258,17 @@ export function attachFaces(cast,options={}){
      a.current=direct(a,s,events,{contest:cast.raid?.targets?.contest?.q,sampler:options.sampleSpeech,probe:state.probe})
      a.legacy=a.rig.pose(a.current,attention(a,cast,s,hero),state.rendering)
    }
+   // A live hero close-up can be followed by a reverse shot of the
+   // driver or opponent. Keep preparing the nearest *inactive* actor
+   // during that shot, even though the hero is already up to date.
+   if(s.mode==='play'&&state.simulation.allowAhead!==false&&(idleAPI||typeof window!=='undefined')){
+     const hidden=state.simulation.trackHidden&&hero.rig?.readAhead
+     nextHero=hidden
+     nextFace=(hidden||state.cpuDeform)&&candidate
+     if(idle===null&&(nextHero||nextFace)){
+       idle=idleAPI?requestIdleCallback(prefetch,idleOptions):setTimeout(prefetch,0,timerSlice)
+     }
+   }else nextHero=nextFace=null
  }
  function dispose(){
    reset()

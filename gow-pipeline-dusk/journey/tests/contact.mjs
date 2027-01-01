@@ -1,4 +1,6 @@
+import {checkExchanges} from './exchanges.mjs'
 import {groundCheck} from './ground.mjs'
+import {throws} from './throws.mjs'
 import {spears} from './spears.mjs'
 import {swords} from './swords.mjs'
 import assert from 'node:assert/strict'
@@ -132,13 +134,33 @@ function accents(id){
  }
 }
 
+// A shaft contact alone can still put the lower hand behind the breastplate.
+function checkArms({body:b,kit},time,prior){
+ const right=b.at(b.right.a),left=b.at(b.left.a),centre=right.clone().lerp(left,.5)
+ const torso=[b.mid,b.back,b.neck,b.head].map(b.at)
+ const front=left.sub(right).cross(torso[2].clone().sub(torso[0])).normalize()
+ for(const [i,{arm}] of kit.arms.entries()){
+   const elbow=b.at(arm.b),wrist=b.at(arm.c),palm=kit.grip(i)
+   if(prior[i])assert(elbow.distanceTo(prior[i])<.11,'elbow flipped at '+time)
+   prior[i]=elbow
+   assert(2*Math.acos(Math.abs(arm.c.quaternion.w))<1.2,'wrist folded at '+time)
+   for(const p of [wrist,palm])
+     assert(p.clone().sub(centre).dot(front)>.08,'hand behind breastplate at '+time)
+   for(const p of [elbow,elbow.clone().lerp(wrist,.5),wrist,palm]){
+     for(const joint of torso)assert(p.distanceTo(joint)>.18,'arm inside armour at '+time)
+   }
+ }
+}
 function lock(branch){
  start('duel')
+ const initial=s.hp
  const p=s.foe
  p.hp=602;s.phase=2
  let gap=0,grip=0,points=0,distance=0,ended=false
- const m=cast.clasp.marks
+ const m=cast.clasp.marks,prior=v(),foot=v()
+ let approach=0,brake=0,plant=0,impacts=0
  const hit=branch===3
+ const elbows=[[],[]]
  for(let i=0;i<1050;i++){
    if(s.prompt){
      const {effect,key}=s.prompt
@@ -148,7 +170,18 @@ function lock(branch){
    if(events.some(e=>e.type==='unlock')){ended=true;break}
    if(!s.clinch)continue
    cast.clasp.pose(s)
-   if(s.clinch.clock>.943&&s.clinch.clock<1.97){
+   const time=s.clinch.clock
+   if(time>.22&&time<3.96){
+     checkArms(cast,time,elbows[0])
+     checkArms(cast.rivals[2],time,elbows[1])
+   }
+   const speed=prior.distanceTo(m.iron)/tick
+   if(time>.87&&time<.943)approach=Math.max(approach,speed)
+   if(events.some(e=>e.type==='lockImpact')){brake=speed;impacts++}
+   const heel=cast.body.lead.c.getWorldPosition(v())
+   if(time>.91&&time<1.11)plant=Math.max(plant,heel.distanceTo(foot)/tick)
+   prior.copy(m.iron);foot.copy(heel)
+   if(time>.943&&time<1.97){
      gap=Math.max(gap,Math.abs(m.gap-.0435))
      grip=Math.max(grip,cast.mace.userData.gripError,cast.rivals[2].mace.userData.gripError)
      points++
@@ -158,20 +191,23 @@ function lock(branch){
    }
  }
  assert(ended&&!s.clinch)
+ assert.equal(impacts,1)
+ assert(approach>6&&approach<12&&brake<approach*.5,'The iron head must brake at contact')
+ assert(plant<.04,'Lost the leading foot under the blow')
  assert(points>105&&gap<.0025&&grip<.001)
  assert(branch===2?distance>1.3:distance>.2&&distance<.345)
- assert.equal(s.hp,[71,84,100,100][branch])
+ assert.equal(s.hp,initial-[29,16,0,0][branch])
  assert.equal(p.hp,hit?465:602)
 }
 
 let count=0
-for(const [id,slots] of [['vanguard',3],['wheel',3],['gada',2],['duel',1]]){
+for(const [id,slots] of [['vanguard',3],['gada',2],['duel',1]]){
  for(let slot=0;slot<slots;slot++)for(let m=0;m<(id==='duel'?6:slot===1?4:3);m++){
    for(const cmd of ['wait','guard','dodge','hold']){incoming(id,slot,m,cmd);count++}
  }
 }
 console.log(count+' defences and unopposed strikes passed.')
-for(const id of ['vanguard','wheel','kalikeya']){
+for(const id of ['vanguard','kalikeya']){
  emptyAir(id)
  accents(id)
  for(const slot of [0,1,2]){
@@ -185,10 +221,12 @@ for(const id of ['vanguard','wheel','kalikeya']){
    }
  }
 }
-console.log('Sword, wheel and gada passed. Misses, two-stage strikes, grip, spear clearance and camera framing.')
+console.log('Sword and gada passed. Misses, two-stage strikes, grip, spear clearance and camera framing.')
 for(const branch of [0,1,2,3])lock(branch)
 console.log('All four mace struggle outcomes passed.')
 spears()
+throws()
 swords()
 equipment()
 groundCheck()
+checkExchanges(lens)

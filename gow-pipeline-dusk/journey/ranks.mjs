@@ -38,11 +38,11 @@ export function roadClearance(stage,soil){
 // A live first file on either side of the running cart. The distant
 // regiment remains in place behind it. Stable indices anchor each man's
 // boots, orientation and motion phase to the road as the lens travels.
-export function frontRank(stage,soil,camera){
- const samples=new Map(),distant=new Map(),pool=[],second=[]
+export function frontRank(stage,soil,camera,sun){
+ const samples=new Map(),distant=new Map(),pool=[],second=[],third=[]
  const cone=new T.Frustum(),matrix=new T.Matrix4(),actor=new T.Sphere()
  const detail=new Set()
- let reach=6,skirt=0
+ let reach=6,skirt=0,far=Infinity
  stage.root.traverse(o=>{
    if(!o.isInstancedMesh||!o.name.startsWith('Kuru file'))return
    const id=Number(o.name.split(' ')[3])
@@ -52,27 +52,38 @@ export function frontRank(stage,soil,camera){
    if(!distant.has(id)||distant.get(id).geometry.index.count>o.geometry.index.count)distant.set(id,o)
  })
  const obj=new T.Object3D(),count=66
- function copy(id,src){
+ // The colour camera and the directional shadow see different sections
+ // of the line. Give them independent instance lists over the same mesh
+ // and pose atlas. Layer 9 is reserved for the field shadow camera.
+ const casters=new Map()
+ function copy(id,src,mesh=src,shadow=false){
    const g=new T.BufferGeometry()
-   for(const [key,attr] of Object.entries(src.geometry.attributes)){
+   for(const [key,attr] of Object.entries(mesh.geometry.attributes)){
      if(!attr.isInstancedBufferAttribute)g.setAttribute(key,attr)
-     else g.setAttribute(key,new T.InstancedBufferAttribute(new Float32Array(count*attr.itemSize),attr.itemSize))
    }
-   g.setIndex(src.geometry.index)
-   const draw=new T.InstancedMesh(g,src.material,count)
-   draw.castShadow=draw.receiveShadow=true
+   for(const [key,attr] of Object.entries(src.geometry.attributes)){
+     if(attr.isInstancedBufferAttribute)g.setAttribute(key,new T.InstancedBufferAttribute(new Float32Array(count*attr.itemSize),attr.itemSize))
+   }
+   g.setIndex(mesh.geometry.index)
+   const draw=new T.InstancedMesh(g,mesh.material,count)
+   draw.castShadow=shadow;draw.receiveShadow=!shadow
    draw.customDepthMaterial=src.customDepthMaterial
    draw.frustumCulled=false
    draw.name='Live road file '+id
    draw.instanceMatrix.setUsage(T.DynamicDrawUsage)
    stage.root.add(draw)
+   if(shadow)draw.layers.set(9)
+   else casters.set(draw,copy(id,src,mesh,true))
    return draw
  }
  for(const [id,src] of samples){
    pool.push(copy(id,src))
    second.push(copy(id,distant.get(id)))
+   const field=src.userData.fieldDetail
+   third.push(field?.geometry?copy(id,src,field):null)
  }
- const all=pool.concat(second)
+ const all=pool.concat(second,third.filter(Boolean),[...casters.values()])
+ let reflected=false
  // At the rim the camera can sit behind the front rank. Keep the line to
  // each fighter open without hiding an active opponent or his attack cue.
  let combat
@@ -97,25 +108,41 @@ export function frontRank(stage,soil,camera){
     const sharp=visible&&distance<reach*(detail.has(n)?1.139:1)
     if(sharp)detail.add(n)
     else detail.delete(n)
-    const draw=sharp?pool[id]:second[id]
-    if(draw.count>=count)return
-    const j=draw.count++
+    const draw=sharp?pool[id]:third[id]&&distance>far?third[id]:second[id]
+    // Include the full sweep of a pike and the slope of the bank.
+    actor.radius=size*2.66
+    const casts=sun.shadow.getFrustum().intersectsSphere(actor)
+    const seen=visible||reflected||cone.intersectsSphere(actor)
+    if(!casts&&!seen)return
     obj.position.set(x,y-.014,z)
     obj.rotation.y=yaw
     obj.scale.setScalar(size)
     obj.updateMatrix()
+    const c=.23*cos(yaw),a=.23*sin(yaw)
+    const A=soil(x+c,z-a)-soil(x-c,z+a),B=soil(x+a,z+c)-soil(x-a,z-c)
+    if(seen)append(draw,n,seed,A,B)
+    if(casts)append(casters.get(draw),n,seed,A,B)
+ }
+ function append(draw,n,seed,A,B){
+    if(draw.count>=count)return
+    const j=draw.count++
     draw.setMatrixAt(j,obj.matrix)
     const {aCompany,aBank}=draw.geometry.attributes
     aCompany.setXYZW(j,25.959+seed*5,384*seed,noise(n+45),seed)
-    const c=.23*cos(yaw),a=.23*sin(yaw)
-    const A=soil(x+c,z-a)-soil(x-c,z+a),B=soil(x+a,z+c)-soil(x-a,z-c)
     aBank.setXYZ(j,clamp(A/.46,-.23,.23),clamp(B/.46,-.23,.23),0)
  }
- function update(s){
+ function update(s,toggles){
    if(!pool.length)return
+   // The shadow camera follows the cart. Use this frame's sun target,
+   // even for the very first frame after a checkpoint or film cut.
+   sun.updateWorldMatrix(true,false)
+   sun.target.updateWorldMatrix(true,false)
+   sun.shadow.updateMatrices(sun)
+   reflected=toggles.mirror
    combat=s.scene.kind==='fight'?s:null
    cone.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
    reach=clamp(2.151/Math.tan(camera.fov*Math.PI/360),3.7,10.744)
+   far=toggles.retinueMainLod?reach*1.87:Infinity
    skirt=s.mounted?9.13:7.39
    for(const draw of all)draw.count=0
    if(!s.mounted||s.id==='wreck')closingFile(s,put)

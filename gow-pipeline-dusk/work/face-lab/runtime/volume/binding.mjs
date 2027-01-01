@@ -1,3 +1,4 @@
+import {stressRegion} from './upload.mjs'
 // Residual embedding. The current performance is the high-frequency skin
 // constraint, so the volume displaces only the difference from that target.
 // Use separate charts above/below both slits and project the near corners
@@ -53,7 +54,7 @@ function indexer(model){
 // Full contact at lips, virtually no effect on the immobile part of the
 // tarsal margin, strongest transfer on cheek, laryngeal and mental pads.
 import {positions} from '../filament-data.mjs'
-function embed(mesh,surface,head){
+function embed(mesh,surface,head,include){
  const {sx,sy}=head
  const skin=mesh.userData.portraitPiece==='face'
  const g=mesh.geometry
@@ -102,10 +103,16 @@ function embed(mesh,surface,head){
    coef.push(h.a,h.b,h.c,w)
  }
  const ref=Uint32Array.from(ids),bc=Float32Array.from(coef)
- if(skin&&!stresses.has(mesh))stresses.set(mesh,new BufferAttribute(new Float32Array(4*p.count),4).setUsage(DynamicDrawUsage))
+ // The skin shader uses pressure and two strain components. Their
+ // scale is already applied in transport, so no weight lane is needed.
+ if(skin&&!stresses.has(mesh))stresses.set(mesh,new BufferAttribute(new Float32Array(3*p.count),3).setUsage(DynamicDrawUsage))
+ if(skin)stressRegion(mesh,mask=>{for(let k=0;k<ref.length;k+=5)mask[ref[k]/3]=1})
  const stain=skin?stresses.get(mesh):null
  const tx=1/ix,ty=-1/iy,sgnX=sign(tx),sgnY=sign(ty)
  const stainArr=stain?.array
+ // Hidden tracking advances the muscles, but the reverse shot is the
+ // first to touch the skin embedding, pressure and fibre attachments.
+ include?.(ref,bc,stainArr)
  return function transport(field,gain){
    const g=mesh.geometry
    if(stain&&g.attributes.faceStress!==stain)g.setAttribute('faceStress',stain)
@@ -126,11 +133,9 @@ function embed(mesh,surface,head){
        const d8=field[i+8]*a+field[j+8]*b+field[l+8]*c
        normals[v]-=gz*(nx*d4+ny*(field[i+5]*a+field[j+5]*b+field[l+5]*c)+nz*(field[i+6]*a+field[j+6]*b+field[l+6]*c))
        normals[v+1]-=gy*(nx*(field[i+7]*a+field[j+7]*b+field[l+7]*c)+ny*d8+nz*(field[i+9]*a+field[j+9]*b+field[l+9]*c))
-       const n=((v/3)|0)<<2
-       stainArr[n]=w*(field[i+3]*a+field[j+3]*b+field[l+3]*c)
-       stainArr[n+1]=-w*d4
-       stainArr[n+2]=-w*d8
-       stainArr[n+3]=w
+       stainArr[v]=w*(field[i+3]*a+field[j+3]*b+field[l+3]*c)
+       stainArr[v+1]=-w*d4
+       stainArr[v+2]=-w*d8
      }
      g.attributes.position.needsUpdate=true
      g.attributes.normal.needsUpdate=true
@@ -149,15 +154,17 @@ function embed(mesh,surface,head){
  }
 }
 
-export function binding(model,actor,head){
+export function binding(model,actor,head,include){
  const surface=indexer(model)
- const {n,delta,stress,fit,chrono}=model
+ const {n,fit}=model
  const fields=new Float32Array(stride*n)
  const output=actor.parts.filter(o=>['face','beard','contact','cilia'].includes(o.userData.portraitPiece))
-   .map(o=>embed(o,surface,head))
+   .map(o=>embed(o,surface,head,include))
+ include?.(fields)
  const scale=new Float32Array(n)
  for(const f of surface.tris){scale[f.i]++;scale[f.j]++;scale[f.k]++}
- function resolve(p,gain=1){
+ function resolve(p,gain=1,sample=model){
+   const {delta,stress,chrono}=sample
    const start=performance.now()
    fields.fill(0)
    // A one-ring average damps the visible material-cell boundaries.

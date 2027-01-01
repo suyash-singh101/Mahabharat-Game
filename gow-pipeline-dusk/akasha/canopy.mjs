@@ -8,36 +8,51 @@ const sx=.34375,sy=.1875,X=128,Y=64,plane=X*Y
 const index=(x,y,z)=>x+X*y+plane*z
 const pupil=v(-.952,.472,-.233).normalize(),north=v(.82,.55,.62).normalize()
 
-function density(root){
+export function canopyInputs(root){
+ const list=[]
+ root.traverse(o=>{
+   if(o.isInstancedMesh&&!o.userData.lodPeer){
+     const tree=/^(Windbreak|Thorn scrub)/.test(o.name)
+     if(!tree&&!o.userData.regiment)return
+     const g=o.geometry
+     const canopy=tree&&!!g.userData.canopy
+     list.push({name:o.name,world:o.matrixWorld.elements,tree,canopy,area:canopy?g.userData.area:0,
+       instances:o.instanceMatrix.array.slice(0,16*o.count),
+       positions:tree&&!canopy?g.attributes.position.array:null,indices:tree&&!canopy?g.index.array:null})
+   }else if(/^Elephant-[AB]$/.test(o.name))list.push({world:o.matrixWorld.elements})
+ })
+ return list
+}
+
+function density(list){
  const a=new Float32Array(plane*X)
- const transform=new T.Matrix4()
+ const transform=new T.Matrix4(),world=new T.Matrix4()
  const centre=v(),ex=v(),ey=v(),ez=v(),q=v()
  function spray(o,k) {
-  const {position:p}=o.geometry.attributes
-  o.getMatrixAt(k,transform)
-  transform.premultiply(o.matrixWorld)
+  const p=o.positions
+  transform.fromArray(o.instances,k).premultiply(world)
   centre.setFromMatrixPosition(transform)
   if(Math.max(abs(centre.x),abs(centre.z))>32)return
   // Integrate a fraction of projected area. Clustered cards carry large
   // holes. Samples at the corners also cover the low-poly crowns.
   const foliage=o.name.endsWith('foliage'),gain=foliage?.31:1.31
-  const indices=o.geometry.index.array
+  const indices=o.indices
   function add(q,amount){
    const x=floor(q.x/sx+64),y=floor(q.y/sy+4),z=floor(q.z/sx+64)
    if(x>=0&&y>=0&&z>=0&&x<X&&y<Y&&z<X)a[index(x,y,z)]+=amount
   }
-  if(o.geometry.userData.canopy){
+  if(o.canopy){
    // Three leaf-area samples per real shoot, in the same extinction
    // units as the coarse coverage estimate beyond the road.
    const scale=transform.getMaxScaleOnAxis()
-   const amount=.685*scale*scale*o.geometry.userData.area/(sx*sy)
+   const amount=.685*scale*scale*o.area/(sx*sy)
    for(let k=0;k<3;k++)add(q.set(.14*(k-1),0,.237+k*.276).applyMatrix4(transform),amount/3)
    return
   }
   for(let j=0;j<indices.length;j+=3){
-   ex.fromBufferAttribute(p,indices[j]).applyMatrix4(transform)
-   ey.fromBufferAttribute(p,indices[j+1]).applyMatrix4(transform)
-   ez.fromBufferAttribute(p,indices[j+2]).applyMatrix4(transform)
+   ex.fromArray(p,3*indices[j]).applyMatrix4(transform)
+   ey.fromArray(p,3*indices[j+1]).applyMatrix4(transform)
+   ez.fromArray(p,3*indices[j+2]).applyMatrix4(transform)
    q.subVectors(ey,ex).cross(centre.subVectors(ez,ex))
    const amount=gain*.5*q.length()/(sx*sy)
    const pieces=min(6,1+floor(sqrt(amount)*1.9))
@@ -60,24 +75,23 @@ function density(root){
   }
  }
  function rank(o,k){
-  o.getMatrixAt(k,transform)
-  transform.premultiply(o.matrixWorld)
+  transform.fromArray(o.instances,k).premultiply(world)
   const h=transform.getMaxScaleOnAxis()
   centre.set(0,1.04,.03).applyMatrix4(transform)
   hull(.353*h,.94*h,.342*h,1.35)
   centre.set(0,.34,0).applyMatrix4(transform)
   hull(.259*h,.48*h,.259*h,1.12)
  }
- root.traverse(o=>{
-  if(o.isInstancedMesh){
-   const fn=/^(Windbreak|Thorn scrub)/.test(o.name)?spray:o.userData.regiment?rank:null
-   if(fn)for(let k=0;k<o.count;k++)fn(o,k)
-  }
-  if(/^Elephant-[AB]$/.test(o.name)){
-   centre.setFromMatrixPosition(o.matrixWorld);centre.y+=1.96
+ for(const o of list){
+  world.fromArray(o.world)
+  if(o.instances){
+   const fn=o.tree?spray:rank
+   for(let k=0;k<o.instances.length;k+=16)fn(o,k)
+  }else{
+   centre.setFromMatrixPosition(world);centre.y+=1.96
    if(centre.length()>7){hull(1.64,1.25,1.64,1.84);centre.y+=1.71;hull(.71,1.08,.69,1.67)}
   }
- })
+ }
  for(let i=0;i<a.length;i++)a[i]=exp(-a[i])
  return a
 }
@@ -119,17 +133,17 @@ function transmission(field,lobes){
  return values
 }
 
-export function canopy(root,atlas){
- const field=density(root)
+export function integrateCanopy(list){
+ const field=density(list)
  const rim=transmission(field,lobe(pupil,.284,31))
  const dome=transmission(field,lobe(v(0,1,0),.976,19))
  const fill=transmission(field,lobe(north,.421,11))
  const f=T.DataUtils.toHalfFloat
- const {width:w,height:h,depth:d,data}=atlas.image
+ const data=new Uint16Array(plane*X/2)
  for(let z=0,k=0;z<X/2;z++)for(let y=0;y<Y/2;y++)for(let x=0;x<X/2;x++,k++){
-  const i=4*(x+1+w*(y+1+h*(d-65+z)))
+  const i=4*k
   data[i]=f(rim[k]);data[i+1]=f(dome[k]);data[i+2]=f(fill[k])
   data[i+3]=f(field[index(x*2+1,y*2+1,z*2+1)])
  }
- atlas.needsUpdate=true
+ return data
 }

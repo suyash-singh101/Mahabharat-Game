@@ -1,8 +1,10 @@
 import {strikingAge} from './rebound.mjs'
 import {groundBeat} from './sun.mjs'
+import {gadaMoves} from '../native-rig/gada-moves.mjs'
+import {gadaFrame} from '../native-rig/gada-forms.mjs'
 import {pairedStroke} from './close-in.mjs'
 import {vec,quat} from '../native-rig/anatomy.mjs'
-import {turn,UP,FORWARD,RIGHT,rotate} from './hold.mjs'
+import {turn,UP,FORWARD,RIGHT,rotate,rollForearms} from './hold.mjs'
 import {guardStep} from '../native-rig/watch.mjs'
 import {upperBody} from '../native-rig/poses.mjs'
 import {clamp,smooth,mix} from './math.mjs'
@@ -13,6 +15,7 @@ const V=vec,Q=turn
 const planted=V(.041,.857,.631)
 const groundAngle=hang=>Q(2.436-.021*hang,.116,-.064)
 export const groundContact=planted.clone().add(rotate(V(0,maceHead,0),groundAngle(0)))
+const gadaBody={...upperBody,joPelvis1:.65,JONeck1:.63,JoHead1:.5}
 const spine={...upperBody,joPelvis1:.41,JOLeftWrist1:.34,JORightWrist1:.34,
  JOLeftUpperArm1:.42,JOLeftLowerArm1:.34,JONeck1:.26,JoHead1:.25}
 // Meet an incoming forehand with the butt, an upward cut with the
@@ -37,10 +40,11 @@ function maceGuard(k,impact,sc){
 // The 16 spokes are 22.5 degrees apart. Close both hands just inside
 // the ferrules. The offset fits the asymmetric web of the thumb around
 // 46 mm of teak. A palm at the centre of the tyre cuts through the wood.
-const rimAxes=[-1,1].map(side=>V(-side*sin(PI/8),cos(PI/8),0))
-const rimGrips=rimAxes.map((dir,i)=>dir.clone().multiplyScalar(-.488)
+export const rimAxes=[-1,1].map(side=>V(-side*sin(PI/8),cos(PI/8),0))
+export const rimGrips=rimAxes.map((dir,i)=>dir.clone().multiplyScalar(-.488)
   .add(V(i?.0068:-.0068,.0028,-.0024)))
-const hiltGrips=[V(0,.14,0),V(0,-.153,0)]
+export const spokeCentre=rimGrips[0].clone().lerp(rimGrips[1],.5)
+export const hiltGrips=[V(0,.14,0),V(0,-.153,0)]
 const outer=[V(.434,-.15,1),V(-.434,-.15,1)]
 
 // In the turn the axle can catch his forehead even if every spoke
@@ -50,6 +54,42 @@ function clearance(q,b){
  const head=b.at(b.head).add(rotate(V(0,.085,-.019),b.angle(b.head)))
  return max(normal.dot(head)+.394,normal.dot(b.at(b.back))+.237,
    normal.dot(b.at(b.left.a))+.225,normal.dot(b.at(b.right.a))+.225)
+}
+// Load over the trailing leg. Plant before accelerating the head, and
+// let the hip lead the hands, which in turn lead the end of the haft.
+function gadaSwing(k,u){
+ const {pre,release,dt,chop,side,rising,heavy}=u
+ const load=smooth(pre,0,chop?.53:.42)
+ const unwind=smooth(pre,.4,.95)
+ const coast=smooth(dt,0,heavy?.224:.164)
+ const recover=smooth(release,.43,1)
+ u.draw=load*(1-unwind)
+ u.leg=smooth(pre,.17,.68)*(1-recover)
+ u.shoulder=smooth(pre,.47,.96)*(1-recover)
+ u.live=smooth(pre,.57,1)*(1-smooth(release,.11,.84))
+ u.through=coast*(1-recover)
+ u.coil=side*((chop?-.43:-.813)*u.draw+(chop?.22:.37)*u.shoulder+.23*u.through)
+ const wind=chop?.55:.43
+ const angle=dt<0?-cos(PI*.5*smoothDrive(pre,wind)):sin(PI*.5*clamp(dt/(heavy?.264:.187)))
+ const lag=dt<0?1-smooth(pre,wind-.083,1):0
+ const over=k.missed?1.18:1
+ // Keep the grip outside the temple on the way up. Both hands travel
+ // forward before the weight comes over the shoulder.
+ const x=chop?-.32*lag+.136*coast-.049:side*(-.453*lag+.352*coast)-.045
+ const y=chop?1.14+.687*lag-.423*coast:rising?.978-.305*lag+.397*coast:(u.cross?.978:1.091)+.152*lag-.211*coast
+ // Bring the hands out past the face before tipping the head forward.
+ const z=.743-(chop?.412:.499)*lag-.236*coast+(chop?.186:.065)*sin(PI*lag)
+ u.handle=V(x,y,z)
+ const pitch=chop?1.50+angle*(angle<0?2.427:.821*over):
+   rising?1.33-.76*angle:1.435+.267*angle
+ const yaw=chop?-.062+.254*angle:side*angle*(angle<0?1.86:1.69*over)
+ u.rotation=Q(pitch,yaw,chop?.026:-.117*side)
+ u.rest=load*(1-recover)
+}
+// Zero speed at the change of direction, full speed through contact.
+function smoothDrive(pre,wind){
+ const f=clamp((pre-wind)/(1-wind))
+ return f*f*(2-f)
 }
 function motion(k){
  const {age=0,hit=1,end=2,move,guard=0,stagger=0}=k
@@ -85,7 +125,21 @@ function plant(kit,k,u,wheel){
  const moving=walking||dodge||stagger
  const amount=gate*(1-smooth(release,.48,1))
  const arch=sin(PI*leg)*.102
- if(move&&!wheel){
+ if(u.handle){
+   // The native flurry chop, haymaker and rising heavy have different
+   // contact frames. Travel comes from the fight step, so keep only
+   // their vertical hip motion and fit both feet to the ground below.
+   const [tag,start,hit,end]=chop?[17,38,54.85,65]:rising?[506,17,29.6,34]:
+     cross?[47,35,23.35,16]:[47,13,23.35,35]
+   const frame=u.dt<0?mix(start,hit,pre):mix(hit,end,smooth(release,0,.79))
+   const weight=.84*smooth(pre,0,.42)*(1-smooth(release,.11,1))*
+     (1-(chop?.4:.34)*smooth(u.dt,-.123,.025))
+   u.weight=weight
+   const hips=take(tag,frame,weight,gadaBody)
+   u.lift=(hips.y-.93)*weight*.52
+   u.coil*=1-weight
+   Object.assign(b.group.userData,{performance:tag,frame})
+ }else if(move&&!wheel){
    const tag=chop?198:rising?201:197
    const [a,hit,out]=chop?[28,40,46]:rising?[16,24,29]:cross?[50,61,67]:[28,33,37]
    const phase=u.dt<0?mix(a,hit,pre**1.84):mix(hit,out,smooth(release,0,.39))
@@ -95,18 +149,20 @@ function plant(kit,k,u,wheel){
  const wind=side*(-.731*draw+.48*shoulder+.129*through)
  const sun=move==='burst'
  const plant=sun&&!wheel?smooth(u.dt,-.129,.091)*(1-smooth(u.dt,.196,.521)):0
- const coil=wheel?wind*(sun?1.39:1):wind*(sun?.882:.593)
+ const coil=u.coil??(wheel?wind*(sun?1.39:1):wind*(sun?.882:.593))
  if(!moving){
    const lean=(wheel?.044:.064)+.019*sin(t*2.32)+guard*(k.cover==='high'?-.072:.11)
    const drop=(chop?.131:.078)*live+.074*draw+.108*guard+.04*impulse+.086*through
    const x=side*(-.092*draw+.05*through)
-   const height=(enemy?.794:.931)-drop*sc-.096*plant
+   const height=(enemy?.794:.931)-drop*sc-.096*plant+(u.lift??0)
    b.hip(x,height+.014*sin(t*3.08),-.023-.089*draw+.151*shoulder+.051*leg-.173*plant-.098*impulse)
    b.turn(b.pelvis,.032*live,coil*.344,0)
-   b.turn(b.low,lean+.15*live-.186*draw*chop+.042*plant,coil*.31,.128*draw*side)
-   b.turn(b.mid,.081*through-.09*impulse,coil*.326,side*draw*.071)
+   // The take already contains the chest fold at contact.
+   const bend=1-(u.weight??0)
+   b.turn(b.low,(lean+.15*live-.186*draw*chop)*bend+.042*plant,coil*.31,.128*draw*side)
+   b.turn(b.mid,.081*through*bend-.09*impulse,coil*.326,side*draw*.071)
    const brace=guard*(k.cover==='drive'||k.cover==='fast'?.248:k.cover==='hook'?-.236:0)
-   b.turn(b.back,.109*live+.071*plant,coil*.196+brace,.042*through-.47*brace)
+   b.turn(b.back,.109*live*bend+.071*plant,coil*.196+brace,.042*through-.47*brace)
    const lift=.082*shoulder+.032*through
    b.rear.to(V(-.229*sc,.1*sc+lift,(-.25+.095*shoulder)*sc),V(-.46,0,1),1,
      ankleA.premultiply(Q(lift*6.1,-.115*draw,0)))
@@ -119,6 +175,15 @@ function plant(kit,k,u,wheel){
    b.turn(b.back,.057,-.094,.014)
    b.face(-.021,.036,.864)
  }else if(walking)b.turn(b.back,.11,-.13,.04)
+ // The injured fighter braces his ribs between exchanges. Leave his
+ // wrists free for a full-strength block or a committed two-handed blow.
+ if(k.weary){
+   const load=k.weary*(1-u.rest)*(1-guard)*(1-dodge)*(1-stagger)
+   const breath=sin(t*4.76)+.32*sin(t*7.14)
+   b.turn(b.low,(.136+.036*breath)*load,-.063*load,-.078*load)
+   b.turn(b.back,(.073-.025*breath)*load,.028*load,0)
+   b.face(-.055,-.14-.089*breath,.68*load)
+ }
  // When his balance breaks, land on the rear knee and recover over
  // the front thigh. Repeated hits do not restart the descent.
  const sink=k.buckle
@@ -131,7 +196,16 @@ function plant(kit,k,u,wheel){
    b.turn(b.back,.102*sink,-.088*sink,.085*sink)
    b.rear.to(V(-.223,.121,-.439),V(-.337,-.6,1),sink,ankleA.premultiply(Q(1.067,-.09,.035)))
    b.lead.to(V(.23,.081,.326),V(.673,0,1),sink,ankleB)
-   b.face(-.088,-.234,.85*sink)
+   if(enemy)b.face(-.088,-.234,.85*sink)
+   else{
+     b.turn(b.low,.154*sink,0,-.091*sink)
+     b.face(-.146+.23*k.resolve,-.719+1.061*k.resolve,sink)
+   }
+ }
+ if(k.rise){
+   b.turn(b.low,-.18*k.rise,-.51*k.rise,.089*k.rise)
+   b.turn(b.back,-.07*k.rise,-.264*k.rise,0)
+   b.face(.039,-.087,k.rise)
  }
 }
 function heft(pose,data){
@@ -183,10 +257,37 @@ export function heavyGrip(kit,prop,wheel=false){
  const previous=vec(),last=quat(),start=vec(),from=quat()
  const carryBody=balance(body)
  let key=null,began=0,before=-1,feed=0,prior=0
- function reset(){key=null;before=-1;feed=prior=0;carryBody.reset()}
+ function reset(){key=null;before=-1;feed=prior=0;stance=from2=null;state='';clock=-1;carryBody.reset()}
+ // The hero's strokes replace the whole stance. Ease between the last
+ // displayed stance and the new one on entry, on a cancel and on the way out.
+ const moves=wheel?null:gadaMoves(kit,prop)
+ let stance=null,from2=null,state='',since=0,clock=-1
  function sample(k,pose){
+   if(!moves||k.enemy)return carry(k,pose)
+   const t=k.t,own=!!k.form&&!k.bind&&!pose
+   if(own){
+     body.frame()
+     moves.pose({form:k.form,frame:k.frame,struck:k.struck,span:k.span,travel:k.step})
+     previous.copy(prop.position);last.copy(prop.quaternion)
+     key=null;before=t
+     body.group.userData.technique='gada'
+   }else carry(k,pose)
+   if(pose||k.bind||t<clock||t-clock>.12){from2=null;state=own?k.key:'';}
+   else{
+     const next=own?k.key:''
+     if(next!==state){state=next;from2=stance;since=clock}
+     const span=own?.19:.24
+     if(from2&&t-since<span)moves.blend(from2,smooth(t-since,0,span))
+     else from2=null
+   }
+   clock=t;stance=moves.capture()
+   prop.userData.gripError=max(...prop.userData.pads.map((c,i)=>kit.grip(i).distanceTo(rotate(c,prop.quaternion).add(prop.position))))
+   if(own){previous.copy(prop.position);last.copy(prop.quaternion)}
+ }
+ function carry(k,pose){
    const {move,guard=0,dodge=0,stagger=0,walking=false,enemy=false,t}=k
    const u=motion(k)
+   if(move&&!enemy&&!wheel&&!k.bind&&!pose&&move!=='burst')gadaSwing(k,u)
    const {live,pre,release,draw,shoulder,leg,through,rest,dt,chop,cross,rising,side,short,heavy,impulse}=u
    body.frame()
    if(!pose?.body)plant(kit,k,u,wheel)
@@ -256,6 +357,9 @@ export function heavyGrip(kit,prop,wheel=false){
      }
      p.copy(hands).add(rotate(V(0,.654,.02),q))
      if(k.slide)p.y-=.121*k.slide
+   }else if(u.handle){
+     p.set(-.192,1.093+.031*idle,.359).lerp(u.handle,rest)
+     q.copy(Q(.102+.058*idle,.052,.63)).slerp(u.rotation,rest)
    }else{
      // Wind opposite the attack. The shaft follows the wrists through the
      // last quadrant, with a longer carry if the head met no resistance.
@@ -292,9 +396,18 @@ export function heavyGrip(kit,prop,wheel=false){
        p.copy(center).add(V(-.157,-.235,.375))
        q.copy(Q(.186+.77*dodge,-.34,.682+.487*stagger))
      }
+     if(k.weary&&!inMotion){
+       const sag=k.weary*(1-guard)*(1-rest)
+       p.y-=.159*sag;p.z+=.055*sag
+       q.slerp(Q(.169,-.27,1.314+.045*sin(t*4.76)),sag)
+     }
      if(k.buckle>0){
        p.lerp(V(.043,.674,.466),k.buckle)
        q.slerp(Q(.127,.13,2.194),k.buckle)
+     }
+     if(k.rise){
+       p.lerp(V(-.236,1.688,.309),k.rise)
+       q.slerp(Q(-.531,.118,1.106),k.rise)
      }
    }
    heft(pose,{p,q})
@@ -324,17 +437,25 @@ export function heavyGrip(kit,prop,wheel=false){
    const forward=wheel?0:rotate(UP,q).z
    const slide=pose||wheel?0:(enemy&&!thrust?.918:1)*rest*smooth(forward,-.24,.675)
    feed=mix(prior,enemy&&chop?max(slide,1.046*through):slide,fade)
-   const contacts=wheel?rimGrips:feed?[V(0,.14-.157*feed,0),hiltGrips[1]]:hiltGrips
+   const grip=pose?.grip
+   const offset=grip?.spread??(-.157*feed)
+   const contacts=wheel?rimGrips:offset?[V(0,.14+offset,0),hiltGrips[1]]:hiltGrips
    const axis=wheel?rimAxes:[UP,UP]
    const roll=clamp(forward)
-   const palms=wheel?outer:[V(.58,0,.93-(enemy&&!pose?1.083:1.286)*roll),V(-.76,0,.95-1.337*roll)]
+   let palms=wheel?outer:[V(.58,0,.93-(enemy&&!pose?1.083:1.286)*roll),V(-.76,0,.95-1.337*roll)]
    const poles=wheel?[rotate(V(-.73,-.29,-1),q),rotate(V(.73,-.29,-1),q)]:[V(-1,-.7+.923*draw*chop-.136*guard,-.45),V(1,-.78+.938*draw*chop,-.31)]
    if(!wheel){
      // Each elbow stays on the same side of the wood as its wrist.
      for(let i=0;i<2;i++)poles[i].addScaledVector(rotate(palms[i],q).normalize(),-1.438)
    }
+   if(grip?.weight){
+     // Blend the pickup or clash into the regular combat grip.
+     palms=palms.map((p,i)=>p.clone().lerp(grip.palms[i],grip.weight))
+     for(let i=0;i<2;i++)poles[i].lerp(grip.poles[i],grip.weight)
+   }
    const surface=wheel&&!pose?.grounded?clearance(q,body):null
    kit.pair(prop,p,q,contacts,axis,palms,poles,pose?.approach,pose?.grounded,surface)
+   rollForearms(body,grip?.forearmRoll)
    if(wheel){kit.open('Right',.226);kit.open('Left',.226)}
    previous.copy(prop.position);last.copy(prop.quaternion)
    body.group.userData.technique=wheel?'wheel':'gada'
@@ -356,7 +477,16 @@ export function loadProfile(s){
  const t=s.time
  const cover=a?.id==='guard'?a.cover:null
  const brace=cover?(a.incoming??'')+cover:''
- return {t,cover,incoming:a?.incoming,key:(a?.serial??0)+'-'+(active?a.id:a?.id||'rest')+brace,age:active?age-a.run:age,
+ const end=s.stand?.ending,left=end?end.length-end.age:0
+ const buckle=end?smooth(end.age,.016,.582)*smooth(left,.46,1.098):0
+ const rise=end?1-smooth(left,0,.727):0
+ // He straightens as the blow arrives. Keep the contact volume at
+ // the stance used for the attacker's aim through the impact frame.
+ const braceUp=s.foe?.attack?smooth(s.foe.attack.at-t,.133,.512):smooth(t-(s.foe?.recover??0),-.128,.174)
+ const weary=s.stand?(.38+.62*s.stand.wear)*(1-buckle)*(1-rise)*(end?1:braceUp):0
+ return {t,cover,weary,buckle,rise,resolve:end?1-smooth(left,1.091,1.624):0,incoming:a?.incoming,key:(a?.serial??0)+'-'+(active?a.id:a?.id||'rest')+brace,age:active?age-a.run:age,
+   form:active&&!a.pair&&a.form?.gada?a.form:null,frame:active&&a.form?.gada?gadaFrame(a,age):0,
+   struck:a?.connected?smooth(t-a.impact,0,.07):0,span:max(0,(a?.goal??0)-(a?.base??0)),step:max(0,(a?.travel??0)-(a?.base??0)),
    bind:!!s.action?.pair,move:active?a.id:null,hit:active?a.hit-a.run:1,end:active?a.span-a.run:2,
    heavy:a?.heavy,walking:a?.stroke&&!active||s.hero.walk!=null,
    dodge:a?.id==='dodge'?1:0,stagger:a?.id==='hurt'?1:0,guard:a?.id==='guard'?1:0,

@@ -1,3 +1,4 @@
+import {actorLayer} from './actor-layer.mjs'
 // A tightly fitted, orthographic depth pass for the combatants only. The
 // directional shadow of the rest of the field is still sampled in the main
 // pass. No repeat of the infantry, foliage, smoke, sky or terrain draw.
@@ -5,6 +6,7 @@ import * as T from 'three'
 const W=3072,H=1920,pass=6,near=.5,far=16.5
 const opaqueDepth=()=>new T.MeshDepthMaterial({side:T.DoubleSide,colorWrite:false})
 export function sunDetail(scene,renderer,stage,sun){
+ const depthScene=actorLayer(scene,pass)
  const rt=new T.WebGLRenderTarget(W,H,{format:T.RedFormat,type:T.UnsignedByteType,depthBuffer:true})
  const depth=rt.depthTexture=new T.DepthTexture(W,H,T.UnsignedIntType)
  depth.name='Kavacha.depth'
@@ -22,7 +24,7 @@ export function sunDetail(scene,renderer,stage,sun){
  const seen=new Set(),casts=[],plain=opaqueDepth(),depths=new Map()
  const cars=stage.root.children.filter(o=>o.name==='Ratha • the chariot road')
  const ray=new T.Vector3(),point=new T.Vector3(),from=new T.Vector3()
- const actors=[...cars,stage.hero.root,stage.nativeHero.root,stage.silk.mesh,...(stage.hem?.meshes??[]),...stage.fight.foes.map(o=>o.group),
+ const actors=[...cars,stage.hero?.root,stage.nativeHero.root,stage.silk.mesh,...(stage.hem?.meshes??[]),...stage.fight.foes.map(o=>o.group),
   ...stage.root.children.filter(o=>o.name==='Shattered sun dhal'||o.name.startsWith('Vanguard •'))]
  for(const actor of actors)actor?.traverse(o=>{
   const m=o.material
@@ -72,7 +74,7 @@ export function sunDetail(scene,renderer,stage,sun){
   }
   allocated=true
   if(photo>0&&shared.innerUnit.value)return
-  const root=stage.nativeHero.root.visible?stage.nativeHero.root:stage.hero.root
+  const root=!stage.hero||stage.nativeHero.root.visible?stage.nativeHero.root:stage.hero.root
   root.getWorldPosition(at);at.y+=1.13
   let span=5.91
   if(photo!=null&&master.position.distanceTo(at)<3.5){
@@ -121,20 +123,18 @@ export function sunDetail(scene,renderer,stage,sun){
   camera.updateMatrixWorld()
   lightVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
   const saved=renderer.getRenderTarget(),enabled=renderer.shadowMap.enabled
-  const auto=renderer.autoClear,bg=scene.background
+  const auto=renderer.autoClear
   stage.poses?.start(true)
   try{
    for(const {o,caster} of casts)o.material=caster
-   scene.background=null
    renderer.shadowMap.enabled=false
    renderer.autoClear=false
    renderer.setRenderTarget(rt)
    renderer.clear(false,true,false)
-   renderer.render(scene,camera)
+   renderer.render(depthScene.select(casts,renderer),camera)
   }finally{
    stage.poses?.end()
    for(const {o,m} of casts)o.material=m
-   scene.background=bg
    renderer.shadowMap.enabled=enabled
    renderer.autoClear=auto
    renderer.setRenderTarget(saved)

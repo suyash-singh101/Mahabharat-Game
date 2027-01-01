@@ -22,6 +22,23 @@ export const strokes = {
   finish:   move('Last stroke', 'finish', .49, 1.22, 1.22, 999, 100, 0, {heavy:true, slip:true, endChain:true}),
 }
 
+// Cost is per committed swing, independent of input repeat and frame
+// rate. Leave room for the opening combination. A counter, a reset of
+// the feet after the link, or spending the Sun starts a fresh exchange.
+export function attackEffort(s,id,opening){
+  const m=strokes[id]
+  if(opening||id==='burst'||id==='finish')return {cost:0,depth:0}
+  const previous=s.exertion
+  const depth=previous&&s.time<previous.reset?Math.min(6,previous.depth+1):1
+  return {cost:(m.cost||8)+[0,0,0,4,14,21,25][depth],depth}
+}
+export function commitEffort(s,effort,link){
+  s.exertion={depth:effort.depth,reset:s.time+link+.48}
+  // A reply or a special uses an earned opening. For other strikes the
+  // last of a long sequence loses leverage, especially on empty legs.
+  if(!effort.depth||effort.depth<4&&s.stamina>=21)return 1
+  return .31+.24*Math.min(1,s.stamina/21)
+}
 export function chooseStroke(input, previous, delay, opening) {
   if (input === 'burst' || input === 'finish') return input
   const light = input === 'light'

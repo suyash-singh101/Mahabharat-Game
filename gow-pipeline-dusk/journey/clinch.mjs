@@ -1,7 +1,8 @@
 import {clamp,confine,distance,mix,shift,smooth,bearing,wrap} from './math.mjs'
+import {clearPath} from './arena.mjs'
 import {stagger,phaseChange} from './duelist.mjs'
 
-const {min,PI,sin}=Math
+const {min,PI}=Math
 // A single interactive weapon lock in the last duel. Enter between
 // committed strikes, at the two real roots. The clock, current health,
 // balance, flags and checkpoint never leave the battle.
@@ -9,11 +10,20 @@ export function closeQuarters(ctx){
   const {s,consume,emit}=ctx
   if(!s.scene.final||s.phase<2||s.contested||s.clearAt)return false
   const p=s.foe,h=s.hero,a=s.action
-  if(p.hp<=90||p.attack||p.clip==='Fall'||s.time<p.stun-.124||s.time<s.immune||distance(h,p)>3.44)return false
+  if(p.hp<=90||p.attack||p.clip==='Attack'||p.clip==='Fall'||s.time<p.stun-.124||s.time<s.immune||distance(h,p)>3.44)return false
   if(a?.stroke&&(!a.landed||s.time-a.start<a.link-.045)||a?.id==='hurt'||a?.id==='dodge')return false
   const theta=bearing(h,p)
   const center={x:(h.x+p.x)*.5,z:(h.z+p.z)*.5}
-  confine(center,s.radius-1.73)
+  // The lock shares one axis. Check the routes to both planted feet and
+  // all three ways to release before committing either character.
+  confine(center,s.radius-1.11)
+  const at=d=>shift({...center},theta,d)
+  const back=at(-2.62),advance=at(2.78),side=at(-1.47)
+  shift(side,theta-PI/2,1.92)
+  const fits=q=>q.x*q.x+q.z*q.z<=s.radius*s.radius
+  if(!fits(side)||!fits(back)||!fits(advance)||!clearPath(back,advance)||!clearPath(at(-1.47),side)||
+     !clearPath(h,at(-.587))||!clearPath(p,at(.587))||
+     !clearPath(h,at(-.664))||!clearPath(p,at(.664)))return false
   consume()
   s.contested=true
   s.clinch={started:s.time,startAge:s.age,scene:s.scene,center,theta,h:{x:h.x,z:h.z,yaw:h.yaw},p:{x:p.x,z:p.z,yaw:p.yaw},clock:0}
@@ -53,22 +63,23 @@ export function contestStep(ctx){
   const recoil=smooth(t,1.933,2.443)
   const open=smooth(t,2.558,3.116)
   const release=smooth(t,3.151,3.92)
-  const push=(won?1:-1)*.186*recoil+.061*press
-  const close=.655-.092*smooth(t,.53,.947)+.019*sin(t*4.1)*smooth(2.51-t,0,.56)
+  // Hold the planted feet through the lock. Pressure is taken at the
+  // hip and wrists until one of the two actually has to step back.
+  const push=(won?1:-1)*.186*recoil
+  const close=.664-.077*smooth(t,.487,.854)
   const yaw=q.theta
   const toward=shift({...q.center},yaw,-close+push-(won?.232:.697)*recoil)
   const away=shift({...q.center},yaw,close+push+(won?.753:.291)*recoil)
   if(reversal){
-    shift(toward,yaw,.217*open)
+    shift(toward,yaw,.26*open)
     shift(away,yaw,1.231*release)
   }else if(escape){
     shift(toward,yaw-PI/2,1.914*open)
     shift(away,yaw,-.447*open)
   }else if(missed){
     shift(toward,yaw,-1.121*release)
-    shift(away,yaw,-.134*open)
+    shift(away,yaw,-.208*open)
   }
-  confine(away,s.radius);confine(toward,s.radius)
   root(h,q.h,toward,yaw,t)
   root(p,q.p,away,yaw+PI,t)
   if(resolved){
@@ -79,7 +90,7 @@ export function contestStep(ctx){
   Object.assign(q,{won,failed,press,recoil,open,release,reversal,escape,missed})
   if(t>=.943&&!q.clash){
     q.clash=true
-    emit('lockImpact');shock(1.16,.089,-1)
+    emit('lockImpact');shock(1.07,.052,-1)
   }
   if(t>=2.13&&!q.broken){
     q.broken=true
@@ -92,7 +103,7 @@ export function contestStep(ctx){
       const dmg=min(137,p.hp-1)
       p.hp-=dmg;hit(27);p.balance=0
       phaseChange(ctx,p)
-      emit('lockHit',{damage:dmg});shock(1.389,.127)
+      emit('lockHit',{damage:dmg});shock(1.279,.079)
     }else if(escape){
       meter(15);s.stats.dodges++;emit('evaded')
     }else{
@@ -102,7 +113,7 @@ export function contestStep(ctx){
   }
   if(t<4.074||s.mode!=='play')return
   s.scene=q.scene;s.clinch=null;s.early=null;s.beatIndex=0
-  s.stamina=min(100,s.stamina+16)
+  s.stamina=min(84-39*s.stand.wear,s.stamina+16)
   s.action=null;p.at=s.time;p.push=0;p.wind=0;p.clip='Guard'
   s.nextAttack=p.delay=s.time+(missed?.354:.599)
   if(reversal){

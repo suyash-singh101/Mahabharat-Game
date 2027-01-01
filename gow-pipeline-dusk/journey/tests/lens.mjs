@@ -2,12 +2,26 @@ import * as T from 'three'
 import assert from 'node:assert/strict'
 import {cinematography} from '../camera.mjs'
 import {escapeSide,tuskerAt} from '../hazards.mjs'
+import {exchange,impulse} from '../../akasha/combat-framing.mjs'
 import {smooth} from '../math.mjs'
 
 // Stress the production lens on both shoulders, including lock reversals,
 // a late cross-lane dodge, and a kill while an arrow warning is still up.
 // No impact shake is applied in this fixture.
 const {sin,cos,abs,max,PI}=Math
+// At the same range, the shield moves into profile and the sword
+// descends closer to the ground. Hold the lens steady on small screens.
+const phase=(id,t,steady=false,aspect=16/9)=>exchange({
+ time:t,action:{id,start:0,stroke:id==='guard'?null:{hit:.53}}
+},1.96,aspect,steady)
+const guard=phase('guard',.14),cut=phase('cut',.39),back=phase('return',.39)
+assert(guard.depth<cut.depth&&guard.fov<cut.fov&&guard.orbit>cut.orbit)
+assert(cut.height<back.height&&back.orbit>cut.orbit)
+assert.equal(phase('cut',.39,true).weight,0)
+assert.equal(phase('guard',.14,false,9/16).weight,0)
+assert.equal(impulse(0,1),0)
+assert.equal(impulse(.42,1),0)
+assert(impulse(.036,1)>.02&&impulse(.11,1)<0)
 const camera=new T.PerspectiveCamera(43,16/9,.1,150)
 const world={stage:{root:new T.Group()},soil:()=>0,reset(){},camera}
 const hero=new T.Group()

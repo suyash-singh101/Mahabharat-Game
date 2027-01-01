@@ -40,7 +40,7 @@ function lane(scene,h,others,lead,k,late){
     const yaw=target+(i%2?-1:1)*Math.ceil(i/2)*PI/24
     const dx=sin(yaw),dz=cos(yaw)
     const fromCut=throughCut.includes(scene.id)&&!late
-    const t=h.x*dx+h.z*dz,ring=(fromCut?8.697:10.419)+.356*k
+    const t=h.x*dx+h.z*dz,ring=(fromCut?8.697:Math.max(scene.radius+.88,hypot(h.x,h.z)+.64))+.356*k
     const d=sqrt(max(0,ring*ring-h.x*h.x-h.z*h.z+t*t))-t
     const x=h.x+dx*d,z=h.z+dz*d
     let score=(yaw-target)**2+max(0,6.3-d)**2*3.6+max(0,d-10.14)**2*.635

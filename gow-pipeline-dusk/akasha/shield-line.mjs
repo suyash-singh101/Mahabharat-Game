@@ -58,9 +58,9 @@ export function closeLine(archive){
  // From the left wing, through the trees behind the prince and back
  // to the other wing. Standards never enter the crossing chariot track.
  const place=(r,a)=>({x:-r*sin(a),z:-r*cos(a)})
- for(const [i,a] of [1.21,1.391,1.858,2.171,2.382,2.769,3.319,3.48,3.94,4.43,4.621,4.919].entries()){
+ for(const [i,a] of [1.21,1.391,1.858,2.171,2.558,2.769,3.319,3.48,3.94,4.43,4.621,4.919].entries()){
   for(let n=0;n<17;n++){
-   const {x,z}=place(14.97+scatter(1.81),a+scatter(.064))
+   const {x,z}=place(15.14+scatter(.824),a+scatter(.064))
    if(posts.some(p=>hypot(p.x-x,p.z-z)<p.radius+.104))continue
    const f={x,z,size:1.084+scatter(.22),yaw:scatter(.56)-.21,type:[1,2,5,0,4,3][i%6],color:[0xbe4913,0x8e1815,0x182548,0xa31009,0x59170b][i%5]}
    flags.push(f)
@@ -70,23 +70,26 @@ export function closeLine(archive){
  }
  // Loose blocks at independent depths. The tree and fire openings are
  // preserved, including the path of each moving man through the gap.
- for(let row=0;row<3;row++){
-  const radius=[14.13,16.36,17.52][row]
-  const count=round((5.21-1.04)*[9.15,10.58,13.27][row]/1.083)
+ for(let row=0;row<2;row++){
+  const radius=row?17.93:16.73
+  const count=round((5.21-1.04)*radius/1.04)
   for(let i=0;i<count;i++){
    const angle=1.04+(i+.5)*(5.21-1.04)/count
    const call=angle<2.231?0:angle<3.57?1:2
    const delay=[.397,.48,.229][call]+abs(angle-[1.26,2.422,3.88][call])*[1.67,1.49,1.22][call]+[0,.466,.92][row]+scatter(.179)
    const id=(floor(rng()*3)+row+i)%3
-   const take=archive[id].takes[+(row===2)]
+   // Two plants from the short advance. End on the second footfall
+   // before the fighting floor, retaining the take's stride and tempo.
+   const gait=archive[id].takes[1]
+   const take={...gait,end:14,arc:gait.arc.slice(0,15)}
    for(let j=0;j<19;j++){
     const a=angle+scatter(j>4?.047:.019)
-    const {x,z}=place(radius+scatter(row===2?.299:.527)+.237*sin(i*1.19),a)
+    const {x,z}=place(radius+scatter(.19)+.08*sin(i*1.19),a)
     const yaw=a+scatter(.132)+.096*sin(i*.78+row)
     const size=1.024+scatter(.077)
     const p={x,z,yaw,size,id,take,row,call,delay,rate:30+scatter(2.6),
      length:take.arc.at(-1)*size,dx:sin(yaw),dz:cos(yaw),seed:rng(),hue:rng(),phase:rng()}
-    if(hypot(x,z)>17.99||hypot(x+p.dx*p.length,z+p.dz*p.length)<9.232)continue
+    if(hypot(x,z)>17.99||hypot(x+p.dx*p.length,z+p.dz*p.length)<15.324)continue
     if(posts.some(post=>block(p,post))||files.some(q=>paired(p,q)))continue
     files.push(p);break
    }

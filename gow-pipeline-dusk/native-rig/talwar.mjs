@@ -4,6 +4,7 @@ import {MathUtils} from 'three'
 import {anatomy,fittedFrame,quat,vec} from './anatomy.mjs'
 import {ryseHero} from './ryse-motion.mjs'
 import {performanceBank} from './poses.mjs'
+import {sourceFrame} from './sword-forms.mjs'
 import {readySword} from './watch.mjs'
 
 const {min,max,sqrt}=Math
@@ -138,11 +139,38 @@ export function talwar(actor,player,body){
     const q=fittedFrame(direction,leading).multiply(handle)
     right.to(pt.clone().sub(palm.clone().applyQuaternion(q)),vec(-1,-.91,-.28),1,q)
   }
+  // Match the paired entry and exit keys of the two recorded sword
+  // chains. Overlap the complete body for four frames (two in close
+  // guard). Cancelled strikes blend from the current pose instead.
+  function perform(a,age,blend,clock){
+    const {form,from}=a,frame=sourceFrame(a,age)
+    const key='form-'+a.serial
+    if(form.shield){
+      player.apply(form.clip,frame,key,clock,blend ? .133 : 0)
+    }else{
+      const width=form.clip===5766||form.clip===5767?2:4
+      player.apply('0569',0,key,clock,blend&&!from ? .127 : 0,()=>{
+        body.frame()
+        const join=from&&frame<width
+        if(join)take(from.clip,from.link+frame,1,null,true)
+        take(form.clip,frame,join?ease(frame,0,width):1,null,true)
+      })
+      Object.assign(player.pose,{id:'sword-'+form.clip,clip:'Talwar / '+a.id,frame})
+    }
+    Object.assign(player.root.userData,{technique:form.shield?'shield':'talwar',performance:form.clip,frame})
+  }
   let lastKey,lag
   function strike(a,age,blend,clock=age){
+    if(a.form)return perform(a,age,blend,clock)
     const key='blade-'+a.id+'-'+a.serial
     const [clip,contact]=strokes[a.close?'close':a.id]
-    const offset=age-a.stroke.hit,wind=a.stroke.hit-a.run
+    const stopped=a.stopped!=null&&a.id!=='ram'
+    // The legs already caught the lunge. On a hard stop leave the
+    // landing foot planted, then fold the wrist and draw the elbow
+    // back. Reversing the whole take also reversed the footwork.
+    const offset=(stopped?a.stopped-a.start:age)-a.stroke.hit,wind=a.stroke.hit-a.run
+    const dt=stopped?max(0,clock-a.stopped):0
+    const settle=stopped?ease(dt,.081,max(.171,a.span-(a.stopped-a.start))):0
     let frame=contact+30*offset
     // The first two cuts share one take. End on the low turn if no
     // second press arrives. A queued return continues from the exact
@@ -159,7 +187,21 @@ export function talwar(actor,player,body){
     entering=a.id
     player.apply('0569',0,key,clock,fade,()=>{
       body.frame()
-      take(clip,frame,1-rest,null,true)
+      take(clip,frame,(1-rest)*(1-settle),null,true)
+      if(stopped&&dt>0&&settle<1){
+        const side=a.id==='return'||a.id==='rise'?1:-1
+        const load=(1-settle)*(a.heavy?1.12:.91)
+        const kick=load*(1-(1-ease(dt,0,.071))**2)
+        const slip=load*ease(dt,.021,.151)
+        const angle=body.angle(right.c)
+        const wrist=at(right.c)
+        body.turn(body.mid,-.052*kick,side*.12*slip,0)
+        wrist.x+=side*(.056*kick+.053*slip)
+        wrist.y+=.042*kick-.083*slip
+        wrist.z-=.138*kick
+        right.to(wrist,vec(-1,-.69,-.318),1,angle)
+        body.turn(right.c,-.19*kick+.217*slip,side*.295*kick,side*.17*slip)
+      }
       clearSand()
     },bridge)
     entering=null

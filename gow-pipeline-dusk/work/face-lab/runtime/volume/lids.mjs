@@ -1,3 +1,5 @@
+import {finishSteps} from '../../../../akasha/loading.mjs'
+import {stressRegion} from './upload.mjs'
 // Tarsal glide. The source Blink is well timed, but at closure its deep
 // upper sulcus and free edge have nearly identical screen heights. Carry
 // the contact edge over the cornea and let the skin unfold above it.
@@ -36,7 +38,8 @@ function furnishings(mesh){
    a.needsUpdate=true
  }
 }
-export function tarsus(actor){
+export const tarsus=actor=>finishSteps(fitLids(actor))
+export function* fitLids(actor,include){
  const {face}=actor,g=face.geometry
  const p=g.attributes.position
  const native=face.isSkinnedMesh&&face.skeleton.bones.some(b=>b.name==='JoHead1')
@@ -66,8 +69,32 @@ export function tarsus(actor){
    if(min(a,b,c)>=0)triangles.push(a,b,c)
  }
  const I=new Uint32Array(triangles)
+ yield
  chart(rows,I)
+ yield
+ // Only the moving lid writes normals. Its blur reads adjacent area
+ // vectors, so the first ring must itself receive complete area sums.
+ // Preserve the original triangle order for both floating-point passes.
+ const mobile=rows.filter(v=>v.upper+v.lower>0)
+ stressRegion(face,mask=>{for(const v of rows)mask[v.j/3]=1})
+ const selected=new Uint8Array(3*rows.length)
+ for(const v of mobile)selected[v.index]=1
+ function fan(corners,adjacent){
+   const out=[]
+   for(let i=0;i<I.length;i+=3){
+     const a=I[i],b=I[i+1],c=I[i+2]
+     if(!corners[a]&&!corners[b]&&!corners[c])continue
+     out.push(a,b,c)
+     if(adjacent)adjacent[a]=adjacent[b]=adjacent[c]=1
+   }
+   return Uint32Array.from(out)
+ }
+ const adjacent=selected.slice()
+ const blurFan=fan(selected,adjacent)
+ const areaFan=fan(adjacent)
+ yield
  const pigment=lidPigment(rows,g,face.material.map)
+ yield
  const xyz=new Float32Array(rows.length*3),norm=xyz.slice(),blur=xyz.slice()
  const groom=actor.parts.filter(o=>['cilia','contact'].includes(o.userData.portraitPiece)).map(furnishings)
  const unpack=(goal,x,y,z)=>{
@@ -76,10 +103,29 @@ export function tarsus(actor){
    goal[2]=.001*((z-pz)/sx-9)
  }
  const trim=fringe(actor,rows,I,unpack)
+ yield
  const hairs=actor.parts.filter(o=>o.userData.portraitPiece==='cilia'&&o.geometry.attributes.fibre).map(o=>lashLine(o,rows,I,unpack))
+ yield
  const tension=membrane(rows,I,sx,sy)
  const relax=corners(rows,I,sy,py)
  const meet=eyeline(rows,I,{sx,sy,py,pz})
+ const activeP=[],activeN=[],activeW=new Float64Array(targets.length)
+ // The fitted arc lengths are constant across blinks. Store their
+ // responses in double precision, in the same order as the moving rows.
+ // Keep the live rolloff calculation for custom performance settings.
+ const arcTable=new Float64Array(8*mobile.length)
+ for(let i=0,k=0;i<mobile.length;i++,k+=8){
+   const d=mobile[i].arc
+   arcTable[k]=soft(d-.86,.69)
+   arcTable[k+1]=soft(d-3.75,1.7)
+   arcTable[k+2]=1-ease(d,7.58,13.18)
+   arcTable[k+3]=ease(d,2.03,6.92)
+   arcTable[k+4]=1.04*bell(d,.97)
+   arcTable[k+5]=bell(d-1.12,1.48)
+   arcTable[k+6]=1-ease(d,5.23,11.86)
+   arcTable[k+7]=ease(d,.38,1.73)
+ }
+ include?.(arcTable,blurFan,areaFan,xyz,norm,blur)
  const ray=[{x:0,y:0},{x:0,y:0}]
  function pose(p,config={}){
    const {off=false,glide=.962,shell=1,shape=.93,contact=.78,normal=1,
@@ -98,27 +144,35 @@ export function tarsus(actor){
    const advance=mix(ramp,ease(blink,.01,.72),leading)
    const skin=face.geometry.attributes,pos=skin.position.array,N=skin.normal.array
    const W=face.morphTargetInfluences
+   // Keep the original slot order and full-precision animation weights.
+   let count=0
+   for(let i=0;i<W.length;i++)if(W[i]!==0){
+     activeP[count]=targets[i]
+     if(normals)activeN[count]=normals[i]
+     activeW[count++]=W[i]
+   }
    for(const e of actor.eyes){
      const {x,y,z,w}=e.quaternion,f=ray[+(e.position.x>0)]
      f.x=sign(e.position.x)*31.32*(x*z+w*y);f.y=-31.32*(y*z-w*x)
    }
-   let deepest=0,peak=0
+   let deepest=0,peak=0,index=0
    for(const v of rows){
      const {j,index:t,s,upper,lower}=v
      let x=pos[j],y=pos[j+1],z=pos[j+2]
-     for(let i=0;i<W.length;i++){
-       const a=targets[i],w=W[i]
+     for(let i=0;i<count;i++){
+       const a=activeP[i],w=activeW[i]
        x+=w*a[j];y+=w*a[j+1];z+=w*a[j+2]
      }
      if(upper+lower>0){
        const X=s*(x/sx-2)-centre,Y=1570.71-(y-py)/sy,Z=(z-pz)/sx-9
        const h=shape*drape(X)
        const fall=bell(Y-2.,5.1)
-       const d=v.arc
+       const d=v.arc,b=index
+       index+=8
        const edge=2.765-.041*X-.0064*X*X-.024*max(0,abs(X)-8)**2
-       const lift=clamp(edge-v.before-.034*d-rate*soft(d-rolloff,.69)+soften*soft(d-3.75,1.7),-7.9,.48)
-       const unfold=(1-ease(d,7.58,13.18))*(1-canthus*ease(-X,8.74,12.81)*ease(d,2.03,6.92))
-       const pad=contact*.533*(1-ease(abs(X),8.74,12.75))
+       const lift=upper?clamp(edge-v.before-.034*d-rate*(rolloff===.86?arcTable[b]:soft(d-rolloff,.69))+soften*arcTable[b+1],-7.9,.48):0
+       const unfold=upper?arcTable[b+2]*(1-canthus*ease(-X,8.74,12.81)*arcTable[b+3]):0
+       const pad=lower?contact*.533*(1-ease(abs(X),8.74,12.75)):0
        const ductPin=duct*bell(X+12.6,2.12)*bell(Y-1.,2.55)
        const dy=ramp*((lift*unfold*glide+h*fall+ductPin)*upper+lower*((h+pad)*fall-.36*ductPin))
        const ey=Y+dy
@@ -127,13 +181,13 @@ export function tarsus(actor){
        const medial=1.02*bell(X+10.5,6.8)
        const ball=depth+sqrt(max(28.,rad*rad-X*X*.82-ey*ey*.985))
        const seam=ey+3.61-.010*X*X+.063*X
-       const recess=bend*bell(seam,1.57)*bell(X-2.,10.8)
+       const recess=upper?bend*bell(seam,1.57)*bell(X-2.,10.8):0
        const orbit=ball+medial+cornea
-       const dome=orbit-1.04*bell(d,.97)-recess+over*bell(d-1.12,1.48)
-       const surround=mix(ease(ey,-10.54,-2.97),1-ease(d,5.23,11.86),hood)*(1-ease(abs(X),9.9,14.7))
+       const dome=orbit-arcTable[b+4]-recess+over*arcTable[b+5]
+       const surround=upper?mix(ease(ey,-10.54,-2.97),arcTable[b+6],hood)*(1-ease(abs(X),9.9,14.7)):0
        // The anterior lip of the upper tarsus sits outside the lower
        // waterline. Soften the lower roll where it meets the lash fan.
-       const rim=roll*lower*bell(ey-1.76,3.7)*ease(Z,73.,78.)
+       const rim=lower?roll*lower*bell(ey-1.76,3.7)*ease(Z,73.,78.):0
        const under=soft(Z-orbit+.89,.46)
        const ductFit=punctum*gate*bell(X+11.26,2.32)*ease(ey,-1.26,2.35)*(1-ease(ey,2.42,4.8))
        const dz=advance*shell*upper*surround*(dome-Z)-gate*rim*min(1.78,under)
@@ -152,8 +206,9 @@ export function tarsus(actor){
    // Re-evaluate normals of the actual surface at render resolution. The
    // old normal of the unfolded skin can be tens of degrees off at closure.
    norm.fill(0)
-   for(let i=0;i<I.length;i+=3){
-     const a=I[i],b=I[i+1],c=I[i+2]
+   const triangles=smooth>0?areaFan:blurFan
+   for(let i=0;i<triangles.length;i+=3){
+     const a=triangles[i],b=triangles[i+1],c=triangles[i+2]
      const x=xyz[b]-xyz[a],y=xyz[b+1]-xyz[a+1],z=xyz[b+2]-xyz[a+2]
      const u=xyz[c]-xyz[a],v=xyz[c+1]-xyz[a+1],w=xyz[c+2]-xyz[a+2]
      const X=y*w-z*v,Y=z*u-x*w,Z=x*v-y*u
@@ -166,15 +221,16 @@ export function tarsus(actor){
    // hard specular streak before the waterlines have actually met.
    if(smooth>0){
      blur.fill(0)
-     for(let i=0;i<I.length;i+=3){
-       const a=I[i],b=I[i+1],c=I[i+2]
+     for(let i=0;i<blurFan.length;i+=3){
+       const a=blurFan[i],b=blurFan[i+1],c=blurFan[i+2]
        for(let k=0;k<3;k++){
          const x=norm[a+k],y=norm[b+k],z=norm[c+k]
          blur[a+k]+=y+z;blur[b+k]+=x+z;blur[c+k]+=x+y
        }
      }
    }
-   for(const {index:t,j,upper,lower,arc} of rows){
+   for(let i=0,at=0;i<mobile.length;i++,at+=8){
+     const {index:t,j,upper,lower}=mobile[i]
      const w=normal*(advance*upper+.49*ramp*lower)
      if(w<.001)continue
      const x=norm[t],y=norm[t+1],z=norm[t+2],d=sqrt(x*x+y*y+z*z)
@@ -182,15 +238,15 @@ export function tarsus(actor){
      let u=x/d,v=y/d,q=z/d
      if(smooth>0){
        const a=blur[t],b=blur[t+1],c=blur[t+2]
-       const k=smooth*ease(arc,.38,1.73)
+       const k=smooth*arcTable[at+7]
        const q0=sqrt(a*a+b*b+c*c)
        if(q0>1e-13){
          u=mix(u,a/q0,k);v=mix(v,b/q0,k);q=mix(q,c/q0,k)
        }
      }
-     if(normals)for(let i=0;i<W.length;i++){
-       const f=normals[i];if(!f)continue
-       u-=W[i]*f[j];v-=W[i]*f[j+1];q-=W[i]*f[j+2]
+     if(normals)for(let i=0;i<count;i++){
+       const f=activeN[i];if(!f)continue
+       u-=activeW[i]*f[j];v-=activeW[i]*f[j+1];q-=activeW[i]*f[j+2]
      }
      N[j]=mix(N[j],u,w);N[j+1]=mix(N[j+1],v,w);N[j+2]=mix(N[j+2],q,w)
    }

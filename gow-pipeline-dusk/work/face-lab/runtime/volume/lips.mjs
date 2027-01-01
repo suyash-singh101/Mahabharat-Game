@@ -1,3 +1,4 @@
+import {stressRegion} from './upload.mjs'
 // Narrow phase at render resolution. The coarse material samples carry
 // volume and drag. The wet inner vermilion still needs to flatten against
 // its opposite surface. A front-view min/max is wrong here because the
@@ -26,6 +27,7 @@ export function labialContact(mesh){
    const band=w>.88&&abs(y-61)<6.28&&z>78.
    samples.push({i:i*3,x,y,z,upper,w,strength,band,X:0,Y:0,Z:0})
  }
+ stressRegion(mesh,mask=>{for(const v of samples)mask[v.i/3]=1})
  const channels=targets.map(t=>t.array)
  const top=new Float32Array(count),bottom=top.slice(),seam=top.slice(),push=top.slice()
  const tangent=Array.from({length:count},(_,j)=>slope(j*step-half))
@@ -111,7 +113,7 @@ export function labialContact(mesh){
          n[k]*=1-w
          n[k+1]=mix(n[k+1],direction/sqrt(1+slip*slip),w)
          n[k+2]=mix(n[k+2],Math.sign(sx)*direction*slip/sqrt(1+slip*slip),w)
-         if(stress)stress[k/3*4]+=min(.18,.41*correction+.19*cushion)
+         if(stress)stress[k]+=min(.18,.41*correction+.19*cushion)
        }
        gather(xyz,W)
        a.position.needsUpdate=true;a.normal.needsUpdate=true

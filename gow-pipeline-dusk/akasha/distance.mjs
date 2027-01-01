@@ -1,10 +1,42 @@
+import {gameBytes} from '../delivery/client.mjs'
 // Screen-space error measured separately for the eye, the planar reflection,
 // the contact shadow and the field shadow. Store only index buffers. Every
 // level uses the same vertices including live skin, poses and material data.
 import * as T from 'three'
 import {MeshoptDecoder} from 'meshoptimizer/decoder'
+import {yieldTask,sliceBudget} from './loading.mjs'
 import {rangeKey} from './range-key.mjs'
 const {max,min,sqrt,abs}=Math
+
+// LOD indices are immutable. Retain their meshopt stream instead of a
+// second decoded copy after upload. Normal draws only need .count. A CPU
+// reader or a restored context gets the same array back on first use.
+function levelIndex(encoded,count,wide){
+ let values
+ function read(){
+   if(!values){
+     const index=wide?new Uint32Array(count):new Uint16Array(count)
+     MeshoptDecoder.decodeIndexBuffer(new Uint8Array(index.buffer),count,index.BYTES_PER_ELEMENT,encoded)
+     values=index
+   }
+   return values
+ }
+ const attr=new T.BufferAttribute(read(),1)
+ if(values.byteLength>=16384){
+   const version=attr.version
+   attr.onUpload(()=>{
+     if(attr.version===version)values=null
+   })
+   Object.defineProperty(attr,'array',{
+     get:read,
+     set(array){
+       attr.onUpload(()=>{})
+       Object.defineProperty(attr,'array',{value:array,writable:true})
+     },
+   })
+ }
+ return attr
+}
 
 function materialize(data,offset,entry,rec){
  if(rec.built)return rec.built
@@ -12,18 +44,12 @@ function materialize(data,offset,entry,rec){
  const sizes=rec.sizes
  let count=0
  for(let i=0;i<sizes.length;i++)count+=sizes[i]
- const index=wide?new Uint32Array(count):new Uint16Array(count)
- MeshoptDecoder.decodeIndexBuffer(
-  new Uint8Array(index.buffer),
-  count,
-  index.BYTES_PER_ELEMENT,
-  new Uint8Array(data,offset+rec.start,rec.bytes)
- )
+ const index=levelIndex(new Uint8Array(data,offset+rec.start,rec.bytes),count,wide)
  const ends=new Map([[0,0]])
  const counts=entry.counts
  let a=0,b=0
  for(let i=0;i<counts.length;i++)ends.set(a+=counts[i],b+=sizes[i])
- rec.built={error:rec.error,index:new T.BufferAttribute(index,1),ends}
+ rec.built={error:rec.error,index,ends}
  return rec.built
 }
 
@@ -42,9 +68,7 @@ function isIdentityMatrix(e){
 
 export async function loadRanges(input){
  const url='/gow-pipeline-dusk/assets/Akasha/Indices.bin'
- const response=input??await fetch(T.DefaultLoadingManager.resolveURL(url))
- if(!response.ok)throw Error('Missing index levels '+response.status)
- const data=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+ const data=await gameBytes(T.DefaultLoadingManager.resolveURL(url),true,input)
  await MeshoptDecoder.ready
  const offset=new DataView(data).getUint32(0,true)
  const entries=JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,offset-4)))
@@ -70,7 +94,7 @@ function isFiligreeMesh(o){
 }
 
 function detail(table,data,offset){
- let factor=.676,reflection=1.43,cascade=1.18,motionScale=1.65,bodyScale=1
+ let factor=.676,reflection=1.43,cascade=1.18,bodyScale=1
  const installed=new Map()
  function mount(o){
   const {geometry:g}=o
@@ -97,7 +121,11 @@ function detail(table,data,offset){
     const shadow=camera.isOrthographicCamera
     const targetName=target?.texture.name
     const pool=targetName==='Rain • reflected field'
-    const vel=targetName==='TAA.Velocity'
+    // The motion pass compares each fragment to the depth of the main
+    // surface. Reuse its exact triangles at every quality level. Picking
+    // a second mesh here both repeats the distance search and drops the
+    // motion of embossed armour wherever the two surfaces disagree.
+    if(targetName==='TAA.Velocity')return select(last)
     let tolerance=2*factor/(vertical*height)
     const me=o.matrixWorld.elements
     if(shadow){
@@ -157,10 +185,10 @@ function detail(table,data,offset){
      }
      const stopped=camera.userData.aperture!=null
      const effClarity=portrait?clarity:clarity*bodyScale
-     tolerance*=max(.001,distance)*(pool?reflection:vel?motionScale:stopped?.19:effClarity)
+     tolerance*=max(.001,distance)*(pool?reflection:stopped?.19:effClarity)
     }
     let next=-1
-    const primary=!shadow&&!pool&&!vel
+    const primary=!shadow&&!pool
     const hyst=primary?tolerance*1.069:tolerance
     const cap=primary&&filigree&&bodyScale>1?1:numLevels
     for(let i=0;i<cap;i++){
@@ -168,6 +196,9 @@ function detail(table,data,offset){
       next=i
     }
     if(primary)last=next
+    select(next)
+  }
+  function select(next){
     if(next<0)return
     const {index,ends}=materialize(data,offset,entry,levels[next])
     first=g.drawRange.start;extent=g.drawRange.count
@@ -204,6 +235,16 @@ function detail(table,data,offset){
  }
  return {
   mount(scene){scene.traverse(mount)},
+  // Geometry bounds and index lookups for the whole army can span several
+  // paints. Only yield between meshes, before any render can observe them.
+  async prepare(scene){
+    const meshes=[],budget=sliceBudget()
+    scene.traverse(o=>{if(o.isMesh)meshes.push(o)})
+    for(const o of meshes){
+      mount(o)
+      if(budget())await yieldTask()
+    }
+  },
   // A settled actor can borrow the coarsest topology without changing a
   // live mesh. The GPU index and offsets are shared. Callers should keep
   // local draw ranges and retain full detail on uncharted partial ranges.
@@ -221,17 +262,24 @@ function detail(table,data,offset){
     factor=opts?.pixelError??.676
     reflection=opts?.mirrorError??1.43
     cascade=opts?.shadowError??1.18
-    motionScale=opts?.motionError??1.65
     bodyScale=opts?.bodyError??1
   },
-  prewarm(maxLevels=3){
-    const seen=new Set()
+  async prewarm(maxLevels=3){
+    const budget=sliceBudget()
+    const seen=new Set(),indices=new Set()
     for(const entry of installed.values()){
       if(seen.has(entry))continue
       seen.add(entry)
       const count=min(maxLevels,entry.records.length)
-      for(let i=0;i<count;i++)materialize(data,offset,entry,entry.records[i])
+      for(let i=0;i<count;i++){
+        if(budget())await yieldTask()
+        const {index}=materialize(data,offset,entry,entry.records[i])
+        // These levels change often as the camera moves. Avoid pinning
+        // every multi-megabyte close-up variant in GPU memory.
+        if(index.array.byteLength<=320*1024)indices.add(index)
+      }
     }
+    return indices
   },
   get size(){return installed.size}
  }

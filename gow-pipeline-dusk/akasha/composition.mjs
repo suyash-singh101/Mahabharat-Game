@@ -25,7 +25,7 @@ export function composition(stage,key,original){
   return from(position,focus,34,3.2,.38)
  }
  if(key==='Opponent'){
-  const idx=stage.fight.boss.active?stage.fight.boss.status().enemy:undefined
+  const idx=stage.fight.boss?.active?stage.fight.boss.status().enemy:undefined
   const unit=stage.root.getObjectByName(['Vanguard • first rank','Vanguard • guard','Vanguard • captain'][idx])
   const nearest=stage.fight.foes.filter(f=>f.group.visible&&f.node('Head')).sort((a,b)=>
    at(a.node('Head')).distanceToSquared(hero.root.position)-at(b.node('Head')).distanceToSquared(hero.root.position))[0]

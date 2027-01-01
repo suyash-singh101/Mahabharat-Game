@@ -1,7 +1,10 @@
+import {delivery} from './gow-pipeline-dusk/delivery/build.mjs'
 import { resolve } from 'node:path'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync } from 'node:fs'
 import { battleMedia } from './gow-pipeline-dusk/media.mjs'
+import { morphCache } from './gow-pipeline-dusk/akasha/morph-cache.mjs'
 const storyMediaDir = 'gow-pipeline-dusk/work/story-cinematics/media'
+const packed = new Set()
 const faceMediaFiles = [
   ['face-media/cuticle.png', 'gow-pipeline-dusk/work/face-lab/runtime/cuticle.png'],
   ['face-media/stroma.bin', 'gow-pipeline-dusk/work/face-lab/runtime/stroma.bin'],
@@ -16,17 +19,22 @@ export default {
   // the complete Three graph on its first pass, even after a media change.
   // Render studies and offline builds write files while a live fight runs.
   server: {
-    watch: { ignored: ['**/gow-pipeline-dusk/work/**', '**/gow-pipeline-dusk/offline/**', '**/.render/**'] },
+    watch: { ignored: [
+      // Live portrait shaders sit next to several GiB of offline studies.
+      /[/\\]gow-pipeline-dusk[/\\]work[/\\](?!face-lab(?:[/\\]runtime(?:[/\\]|$)|[/\\]?$))/,
+      '**/gow-pipeline-dusk/offline/**', '**/.render/**',
+    ] },
   },
   resolve: { dedupe: ['three'] },
   optimizeDeps: {
+    rolldownOptions: { plugins: [morphCache()] },
     include: [
       'three', 'three/examples/jsm/controls/OrbitControls.js',
       ...['three/addons/', 'three/examples/jsm/'].flatMap(base =>
         ['loaders/GLTFLoader.js','utils/BufferGeometryUtils.js','utils/SkeletonUtils.js'].map(name=>base+name)),
     ],
   },
-  plugins: [{
+  plugins: [morphCache(),delivery(faceMediaFiles,packed),{
     name: 'clean-game-routes',
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
@@ -40,8 +48,15 @@ export default {
   }, {
     name: 'dusk-runtime-media',
     apply: 'build',
+    // The standalone preview in public/ is not a game asset.
+    writeBundle({ dir }) {
+      if (dir && resolve(dir) === resolve('dist')) rmSync(resolve(dir, 'Chakravyuha.mp4'), { force: true })
+    },
     generateBundle() {
+      // Production readers already have a verified packet for these URLs.
+      // Preserve unmapped assets and leave public/ shared with other entries.
       for (const url of Object.values(battleMedia).flat()) {
+        if (packed.has(url)) continue
         const fileName = url.slice(1)
         this.emitFile({ type: 'asset', fileName, source: readFileSync(resolve(fileName)) })
       }
@@ -50,6 +65,7 @@ export default {
         this.emitFile({ type: 'asset', fileName: 'story-media/' + file, source: readFileSync(resolve(storyMediaDir, file)) })
       }
       for (const [fileName, src] of faceMediaFiles) {
+        if (packed.has('/' + fileName)) continue
         this.emitFile({ type: 'asset', fileName, source: readFileSync(resolve(src)) })
       }
     },

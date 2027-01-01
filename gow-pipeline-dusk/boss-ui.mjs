@@ -1,3 +1,4 @@
+import {combatAction,combatMouse,connectedPad,padButtons,padType,glyphs,keyAction} from './combat-controls.mjs'
 import {passage} from './akasha/passage.mjs'
 import panel from './boss-panel.html?raw'
 import './boss.css'
@@ -7,8 +8,6 @@ import {createCombatAudio} from '../combat-audio.js'
 
 const $=id=>document.getElementById(id)
 const set=(el,word)=>{if(el.textContent!==word)el.textContent=word}
-const map={j:'light',l:'heavy',k:'guard',' ':'dodge',u:'burst',e:'finish',
-  w:'forward',a:'left',s:'back',d:'right',arrowup:'forward',arrowdown:'back',arrowleft:'left',arrowright:'right'}
 const {max,min}=Math
 
 function bar(id,value,total){
@@ -29,8 +28,8 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
   const touch=matchMedia('(pointer:coarse), (max-width:720px)')
   let steady=matchMedia('(prefers-reduced-motion: reduce)').matches, current='',lastRead='',lastHp=100
   let elapsedFlash=-9
-  const fight=()=>stage().boss
-  const bout=()=>fight().bout
+  const fight=()=>stage()?.boss
+  const bout=()=>fight()?.bout
   const passageView=passage({now,history,soil:(x,z)=>stage().soil(x,z),show(active){
     if(!active)$('battle').classList.remove('bare')
     $('battle').classList.toggle('overflight',active)
@@ -50,16 +49,39 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
     if(keepQueue){
       for(const action of new Set(held.values()))bout()?.input(action,false)
     }else bout()?.clearInput()
+    resetMouse()
     held.clear()
     flash.clear()
     players.forEach(b=>b.classList.remove('held','tapped'))
   }
-  const shortcuts=Array.from(document.querySelectorAll('#battle [data-touch]'),el=>[el,el.textContent])
+  const shortcuts=document.querySelectorAll('#battle [data-bind]')
+  let device=touch.matches?'touch':'mouse'
   function guideLabels(){
-    for(const [el,keyboard] of shortcuts)set(el,touch.matches?el.dataset.touch:keyboard)
+    const key=glyphs[device]
+    const pad=device==='pad'||device==='dual'
+    for(const el of shortcuts){
+      const {bind,touch:label}=el.dataset
+      const combo=bind.includes(' ')
+      const keys=bind.split(' ').map(k=>key[k]??k).join(' ')
+      set(el,device==='touch'?label:combo?keys:keys+'  '+label)
+    }
+    for(const b of players){
+      const el=b.querySelector('kbd')
+      if(el)set(el,key[b.dataset.act])
+    }
+    set($('move-list').querySelector('kbd'),pad?'LS':'WASD')
+    set($('pause-moves').querySelector('kbd'),pad?device==='dual'?'Options':'Menu':'P')
+    const hints=pad?'Move with the left stick. Hold '+key.dodge+' to run.':
+      'WASD to move. Hold Shift to run or Alt to walk. Left click or J to strike, Ctrl or L for heavy, right click or K to guard.'
+    const aim=bout()?.s.index===3?(pad?' Press '+key.lock+' to lock on. Flick the right stick to switch.':' Middle click to lock on. Scroll or press Q to switch.'):''
+    set($('battle-pause').querySelector('.key-notes'),hints+aim)
   }
-  guideLabels()
-  touch.addEventListener('change',guideLabels)
+  function use(name){
+    if(device===name)return
+    device=name
+    guideLabels()
+  }
+  touch.addEventListener('change',()=>use(touch.matches?'touch':'mouse'))
   const edge=$('coverage')
   function syncEdges(){
     const option=edgeQuality?.()
@@ -93,6 +115,7 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
     resetInput()
     current=lastRead='';lastHp=100;elapsedFlash=-9
     fight().enter(index)
+    guideLabels()
     document.body.classList.add('battling')
     $('battle').hidden=false
     $('battle').classList.add('new-round')
@@ -113,9 +136,11 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
     if(!fight()?.active||isPaused())return
     if(press){
       if(held.has(source))return
+      action=combatAction(action,held,bout().s)
       held.set(source,action)
       if(isSound())audio.unlock()
     }else{
+      action=held.get(source)
       if(!held.delete(source)||[...held.values()].includes(action))return
     }
     bout().input(action,press)
@@ -138,9 +163,17 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
   }
   function key(e,press){
     const k=e.key.toLowerCase()
-    if(e.metaKey||e.altKey||e.ctrlKey)return
+    const action=keyAction(e),source='key'+(e.code||k)
+    if(!press){
+      if(held.has(source))perform(held.get(source),false,source)
+      return
+    }
+    if(e.metaKey)return
+    if((e.altKey||e.ctrlKey)&&(isPaused()||!action||e.ctrlKey&&!e.code.startsWith('Control')))return
+    if(['KeyJ','KeyK','KeyL','KeyQ'].includes(e.code))use('keys')
+    else if(device!=='keys'||e.code.startsWith('Control'))use('mouse')
     if(k==='tab'){
-      if(isPaused()&&press){
+      if(isPaused()){
         const menu=$('battle-pause')
         const buttons=menu.querySelectorAll('button:not([hidden])')
         if(!menu.contains(e.target)||e.target===buttons[e.shiftKey?0:buttons.length-1]){
@@ -152,26 +185,29 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
     }
     if(e.repeat){e.preventDefault();return}
     if(['m','f','n'].includes(k)){
-      if(press)$({m:'sound',f:'full',n:'native'}[k]).click()
+      $({m:'sound',f:'full',n:'native'}[k]).click()
       return
     }
     if((k==='enter'||k===' ') && e.target?.tagName==='BUTTON' && e.target.matches(':focus-visible') &&
       (isPaused()||bout().s.state!=='fighting'))return
     e.preventDefault()
-    if(k==='h'&&press&&!isPaused()&&(passageView.active||bout().s.state==='fighting')){
+    if(k==='h'&&!isPaused()&&(passageView.active||bout().s.state==='fighting')){
       $('battle').classList.toggle('bare')
       return
     }
-    if(k==='v'){if(press)survey();return}
-    if(k==='escape'&&passageView.active&&!isPaused()){if(press)passageView.stop();return}
-    if(k==='escape'||k==='p'){if(press)pause(!isPaused());return}
-    if(k==='b'){if(press)leave();return}
+    if(k==='v'){survey();return}
+    if(k==='escape'&&passageView.active&&!isPaused()){passageView.stop();return}
+    if(k==='escape'||k==='p'){pause(!isPaused());return}
+    if(k==='b'){leave();return}
     if(isPaused())return
     const s=bout().s
-    if(k==='r' && press && s.state!=='fighting'){enter(s.index);return}
-    if(/^[1-4]$/.test(k) && press && s.state==='ready'){enter(Number(k)-1);return}
-    if(k==='enter'){if(press)primary();return}
-    if(map[k])perform(map[k],press,'key'+k)
+    if(k==='r' && s.state!=='fighting'){enter(s.index);return}
+    if(/^[1-4]$/.test(k) && s.state==='ready'){enter(Number(k)-1);return}
+    if(k==='enter'){primary();return}
+    if(action&&action!=='spear'){
+      perform(action,true,source)
+      if(action==='dodge')perform(action,false,source)
+    }
   }
   $('boss-pause').onclick=$('pause-moves').onclick=$('technique').onclick=$('move-list').onclick=()=>pause(true)
   $('battle-resume').onclick=()=>pause(false)
@@ -183,11 +219,12 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
   $('restart').onclick=()=>{pause(false);enter(bout().s.index)}
   function bind(el,action){
     el.addEventListener('pointerdown',e=>{
-      if(!stage()?.boss.active||isPaused()||e.button!==0&&e.button!==2)return
+      if(!stage()?.boss.active||isPaused()||e.button!==0||!action&&e.pointerType==='mouse')return
+      if(e.pointerType!=='mouse')use('touch')
       const id='pointer'+e.pointerId
       e.preventDefault()
       el.setPointerCapture(e.pointerId)
-      perform(action??(e.button===2?'heavy':'light'),true,id)
+      perform(action??'light',true,id)
     })
     const release=e=>{
       const id='pointer'+e.pointerId
@@ -199,7 +236,23 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
     })
   }
   bind($('viewport'))
-  $('viewport').addEventListener('contextmenu',e=>{if(stage()?.boss.active)e.preventDefault()})
+  const active=()=>stage()?.boss.active&&!isPaused()
+  const resetMouse=combatMouse($('viewport'),active,(id,act,on)=>perform(act,on,id),()=>use('mouse'))
+  let wheelAt=-Infinity
+  function changeTarget(side){
+    if(bout().s.index!==3||bout().s.state!=='fighting')return
+    const action=side<0?'previous':'target'
+    perform(action,true,'switch')
+    perform(action,false,'switch')
+  }
+  $('viewport').addEventListener('wheel',e=>{
+    if(!active()||!e.deltaY)return
+    e.preventDefault()
+    const now=performance.now()
+    if(now-wheelAt<157)return
+    wheelAt=now
+    use('mouse');changeTarget(e.deltaY)
+  },{passive:false})
   for(const b of players)bind(b,b.dataset.act)
   function draw(){
     const s=bout().s
@@ -249,6 +302,7 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
     if(lastHp!==s.hp){lastHp=s.hp;elapsedFlash=s.elapsed}
     ui.style.setProperty('--wound',max(0,1-3.4*(s.elapsed-elapsedFlash)).toFixed(2))
     const a=s.intent, read=$('read'),chain=$('chain')
+    const key=glyphs[device],tap=device==='touch'
     let message='',tone='',power=0,signal=''
     if(state==='fighting'){
       if(a&&!a.resolved){
@@ -260,9 +314,9 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
         tone=red?'red':left<=.255?'gold':'wind'
       }else if(s.cueUntil>s.time)message=s.cue
       else if(s.canFinish)message='Opening  ·  Finish'
-      else if(s.reply)message=touch.matches?'Counter  ·  Light or heavy':'Counter  ·  J or L'
+      else if(s.reply)message=tap?'Counter  ·  Light or heavy':'Counter  ·  '+key.light+' or '+key.heavy
     }
-    if(touch.matches)message=message.replace('J to counter','Tap Light')
+    if(message)message=message.replace('J to counter',tap?'Tap Light':key.light+' to counter')
     if(message+tone!==lastRead){
       set($('read-text'),message)
       read.dataset.tone=tone
@@ -275,10 +329,71 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
     if(s.chain){
       set(chain.querySelector('b'),s.chain+'×')
       const combo=s.action?.stroke?.label
-      const choice=touch.matches?'Light  Thrust   ·   Heavy  Ram':'J  Thrust   ·   L  Ram'
+      const choice=tap?'Light  Thrust   ·   Heavy  Ram':key.light+'  Thrust   ·   '+key.heavy+'  Ram'
       set(chain.querySelector('span'),s.action?.id==='return'&&s.action.connected&&s.time-s.lastHit<.37?choice:combo??'Chain')
       chain.style.setProperty('--time',max(0,1-(s.time-s.lastHit)/(index===3?2.19:1.25)).toFixed(3))
       chain.style.setProperty('--kick',(1+.23*max(0,1-(s.elapsed-lastContact)/.17)**2).toFixed(3))
+    }
+  }
+  // Poll outside the simulation so Menu can also unpause a stopped bout.
+  const was=[],directions=['left','right','forward','back']
+  let connected=false,tilt=false,nav=0
+  function pad(){
+    const g=connectedPad()
+    if(!g){
+      if(connected){
+        connected=false;was.length=0;tilt=false;nav=0
+        const using=device==='pad'||device==='dual'
+        for(const [id,action] of held)if(id.startsWith('pad'))perform(action,false,id)
+        if(using){
+          use(touch.matches?'touch':'mouse')
+          if(bout().s.state==='fighting'&&!isPaused())pause(true)
+        }
+      }
+      return
+    }
+    connected=true
+    const type=padType(g),x=g.axes[0]||0,y=g.axes[1]||0,rs=g.axes[2]||0
+    const menu=isPaused()||bout().s.state!=='fighting'
+    const move=(g.buttons[12]?.pressed||g.buttons[14]?.pressed)?-1:
+      (g.buttons[13]?.pressed||g.buttons[15]?.pressed)?1:Math.abs(x)>Math.abs(y)?x:y
+    const next=Math.abs(move)>.57?Math.sign(move):0
+    if(menu&&next&&next!==nav){
+      use(type)
+      const root=isPaused()?'battle-pause':'bout-buttons'
+      const items=[...$(root).querySelectorAll('button')].filter(b=>!b.disabled&&b.offsetWidth)
+      const index=items.indexOf(document.activeElement)
+      items[(index<0?0:(index+next+items.length)%items.length)]?.focus()
+    }
+    nav=next
+    if(!menu){
+      for(let i=0;i<4;i++){
+        const heldAxis=(i<2?x:y)*(i%2?1:-1)>.33,id='padAxis'+i
+        if(heldAxis!==held.has(id)){
+          if(heldAxis)use(type)
+          perform(directions[i],heldAxis,id)
+        }
+      }
+      if(!tilt&&Math.abs(rs)>.71){tilt=true;use(type);changeTarget(rs)}
+    }
+    if(Math.abs(rs)<.33)tilt=false
+    for(let i=0;i<g.buttons.length;i++){
+      const b=g.buttons[i],on=b.pressed||b.value>.29,id='pad'+i
+      if(on===!!was[i])continue
+      was[i]=on
+      if(!on){if(held.has(id))perform(held.get(id),false,id);continue}
+      use(type)
+      if(i===9){pause(!isPaused());continue}
+      if(menu){
+        if(i===1&&isPaused())pause(false)
+        if(i===0){
+          const focused=document.activeElement
+          if(focused.matches('#battle-pause button, #bout-buttons button')&&focused.offsetWidth)focused.click()
+          else if(isPaused())pause(false)
+          else primary()
+        }
+      }else if(i===14||i===15)changeTarget(i===14?-1:1)
+      else if(padButtons[i]&&padButtons[i]!=='spear')perform(padButtons[i],true,id)
     }
   }
   let lastContact=-1
@@ -293,5 +408,5 @@ export function createBossControls({stage,leave,pause,isPaused,isSound,history,n
     draw()
     return events
   }
-  return {enter,exit,refresh,advance,key,resetInput,survey,passage:passageView.state}
+  return {enter,exit,refresh,advance,key,pad,resetInput,survey,passage:passageView.state}
 }

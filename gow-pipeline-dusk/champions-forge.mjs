@@ -1,5 +1,6 @@
 // Armour is authored in the original rig's millimetre bind space. Every
 // accessory on a fighter shares one indexed draw and the fighter's material.
+import {indexedNormals} from './akasha/cloth-grid.mjs'
 import * as T from 'three'
 
 const {cos,sin,PI}=Math
@@ -24,39 +25,66 @@ export const metals={
  indigo:paint(0x193357,0,0,1), azure:paint(0x126077,0,0,1), cord:paint(0xdead67,0,0,.63)
 }
 
+// Keep the authoring positions in double precision until all projections
+// and fittings are done. The other streams have the GPU attribute's exact
+// storage type. No boxed arrays or spread-copy of a million indices.
+function grow(array,Type,length){
+ if(!array)return new Type(length)
+ if(array.buffer.transfer)return new Type(array.buffer.transfer(Type.BYTES_PER_ELEMENT*length))
+ const next=new Type(length)
+ next.set(array)
+ return next
+}
+
 export class Forge {
- constructor(body){
+ constructor(body,capacity=1024){
   this.joints=body?new Map(body.skeleton.bones.map((joint,i)=>[joint.name,i])):new Map([['Chest',0]])
-  this.points=[];this.colors=[];this.frames=[];this.masks=[]
-  this.ids=[];this.weights=[];this.wind=[]
+  this.count=0
+  this.reserve(capacity)
+  this.wind=[]
   this.groups={common:[],boss:[],broken:[],intact:[]}
   this.indices=this.groups.common
   this.bind(this.joints.has('Chest')?'Chest':this.joints.keys().next().value)
  }
+ reserve(size){
+  this.capacity=size
+  this.coords=grow(this.coords,Float64Array,3*size)
+  this.surface=grow(this.surface,Float32Array,4*size)
+  this.colors=grow(this.colors,Float32Array,3*size)
+  this.masks=grow(this.masks,Uint8Array,4*size)
+  this.ids=grow(this.ids,Uint16Array,4*size)
+  this.weights=grow(this.weights,Float32Array,4*size)
+ }
+ get points(){return this.pointView??=this.coords.subarray(0,this.count*3)}
+ get frames(){return this.frameView??=this.surface.subarray(0,this.count*4)}
  bind(name,transform=identity,blendName=name,weight=0){
   const a=this.joints.get(name),b=this.joints.get(blendName)
   if(a==null||b==null)throw Error('Missing equipment joint '+name+' / '+blendName)
   this.bones=[a,b,0,0];this.frame=transform;this.blend=weight
  }
  vertex(p,material,shade=1,wave=0){
-  const [x,y,z]=this.frame(...p),i=this.points.length/3
+  const [x,y,z]=this.frame(...p),i=this.count
+  if(i===this.capacity)this.reserve(2*i)
+  this.pointView=this.frameView=null
+  this.count++
   const {color,mask}=this.palette?.get(material)??material
   const gain=shade*(.985+.04*sin(x*.089+y*.113+z*.043))
-  this.points.push(x*.001,y*.001,z*.001)
-  this.colors.push(color.r*gain,color.g*gain,color.b*gain)
+  const a=3*i,b=4*i,q=this.coords,c=this.colors,f=this.surface
+  q[a]=x*.001;q[a+1]=y*.001;q[a+2]=z*.001
+  c[a]=color.r*gain;c[a+1]=color.g*gain;c[a+2]=color.b*gain
   // Plain finish zone still gets the existing brushed metal/cloth treatment.
-  if(this.zone)this.frames.push(.001*p[0],.001*p[1],.001*p[2],this.zone)
-  else this.frames.push(.001*x,.001*y,.001*z,0)
-  this.masks.push(...mask)
+  if(this.zone){f[b]=.001*p[0];f[b+1]=.001*p[1];f[b+2]=.001*p[2];f[b+3]=this.zone}
+  else{f[b]=.001*x;f[b+1]=.001*y;f[b+2]=.001*z}
+  this.masks.set(mask,b)
   const t=typeof this.blend==='function'?this.blend(x,y,z):this.blend
-  this.ids.push(...this.bones)
-  this.weights.push(1-t,t,0,0)
+  this.ids.set(this.bones,b)
+  this.weights[b]=1-t;this.weights[b+1]=t
   if(wave)this.wind.push([i,x*.001,y*.001,z*.001,wave*.001,y*.007-z*.006])
  }
  // The callback supplies one point, material, vertex occlusion and optional
  // flutter amplitude. Joined rings share the seam for continuous normals.
  grid(cols,rows,sample,loop=false,flip=false){
-  const start=this.points.length/3,edges=loop?cols:cols-1
+  const start=this.count,edges=loop?cols:cols-1
   for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
    this.vertex(...sample(x,y,x/edges,y/(rows-1)))
    if(!y||x===edges)continue
@@ -114,19 +142,29 @@ export class Forge {
   const {broken,common,boss,intact}=this.groups
   // These contiguous ranges swap an intact or splintered dhal with no
   // material switch, new GPU allocations, or changes to the hand rig.
-  geo.setIndex([...broken,...common,...boss,...intact])
+  const Index=this.count>65535?Uint32Array:Uint16Array
+  const index=new Index(broken.length+common.length+boss.length+intact.length)
+  let start=0
+  for(const list of [broken,common,boss,intact]){
+    index.set(list,start)
+    start+=list.length
+  }
+  geo.setIndex(new T.BufferAttribute(index,1))
   // Distance levels must retain the exact four contiguous equipment ranges.
   geo.userData.sections=[broken,common,boss,intact].map(part=>part.length)
+  // Keep only the counts in the live draw-range callback. The geometry
+  // already owns a packed copy of every index.
+  const [nBroken,nCommon,nBoss,nIntact]=geo.userData.sections
   const position=new T.Float32BufferAttribute(this.points,3)
   geo.setAttribute('position',position)
-  geo.setAttribute('color',new T.Float32BufferAttribute(this.colors,3))
-  geo.setAttribute('finishPaint',new T.Uint8BufferAttribute(this.masks,4,true))
+  geo.setAttribute('color',new T.Float32BufferAttribute(this.colors.subarray(0,this.count*3),3))
+  geo.setAttribute('finishPaint',new T.Uint8BufferAttribute(this.masks.subarray(0,this.count*4),4,true))
   geo.setAttribute('finishFrame',new T.Float32BufferAttribute(this.frames,4))
   if(skinned){
-   geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(this.ids,4))
-   geo.setAttribute('skinWeight',new T.Float32BufferAttribute(this.weights,4))
+   geo.setAttribute('skinIndex',new T.Uint16BufferAttribute(this.ids.subarray(0,this.count*4),4))
+   geo.setAttribute('skinWeight',new T.Float32BufferAttribute(this.weights.subarray(0,this.count*4),4))
   }
-  geo.computeVertexNormals()
+  indexedNormals(geo)
   const mesh=skinned?new T.SkinnedMesh(geo,body.material):new T.Mesh(geo,body.material)
   if(skinned)mesh.bind(body.skeleton,body.bindMatrix)
   mesh.castShadow=mesh.receiveShadow=true
@@ -151,8 +189,8 @@ export class Forge {
   let previousTime
   return {
    set(elite,damaged){
-    const start=damaged?0:broken.length
-    const count=common.length+(elite?boss.length+(damaged?broken.length:intact.length):0)
+    const start=damaged?0:nBroken
+    const count=nCommon+(elite?nBoss+(damaged?nBroken:nIntact):0)
     geo.setDrawRange(start,count)
     mesh.visible=count>0
    },

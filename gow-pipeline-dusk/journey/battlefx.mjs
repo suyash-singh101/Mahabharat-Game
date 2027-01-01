@@ -83,7 +83,20 @@ function highlights(root,cast){
      if(muzzle)glint(muzzle,1.96*w,r.attack.red,tau*1.65)
    }
  }
- return {reset,update,glint}
+ // Resolve the pickup glints after camera clearance. Other glints
+ // are added during the raid update and must survive until render.
+ function pickups(s){
+   const tau=s.elapsed
+   for(const [i,p] of (s.spears??[]).entries()){
+     const shaft=cast.rack.shafts[i]
+     if(!shaft.visible||p.flight?.landed)continue
+     if(p.flight)glint(p.flight.point,.93,false,tau*5)
+     else if(s.action?.spear!==p){
+       glint(shaft.localToWorld(vec(0,1.63,0)),.41+.24*sin(4*tau+i),false,tau)
+     }
+   }
+ }
+ return {reset,update,glint,pickups}
 }
 
 // Traces are sampled on the simulation clock. At 30 Hz the entire arc
@@ -95,9 +108,9 @@ function strokes(cast){
  function reset(){samples.length=0;serial=last=-1}
  function sample(s){
    const a=s.action
-   if(!a?.stroke||a.id==='ram'&&s.weapon==='sword')return
+   if(!a?.stroke||a.stroke.motion==='ram'&&s.weapon==='sword')return
    const rel=(s.time-a.start-a.hit)*a.stroke.speed
-   const before=a.id==='burst'?.227:s.weapon==='sword'?.085:s.weapon==='wheel'?.203:.173
+   const before=a.id==='burst'?.227:s.weapon==='sword'?.15:s.weapon==='wheel'?.203:.173
    if(rel < -before || rel>.16)return
    if(serial!==a.serial||last>s.elapsed){samples.length=0;serial=a.serial}
    if(s.elapsed===last)return
@@ -184,6 +197,7 @@ export function battlefieldFX(cast){
      // Boarding places both impacts at the animated spear contacts.
      if(e.type==='hurt'&&e.source!=='bind'&&e.source!=='throw')flare('hurt',e.point??cast.chest(),outward.clone().negate(),1,e.at)
      if(e.type==='trampled')flare('slam',point,outward,1.45,e.at)
+
      if(e.type==='lockImpact')flare('parry',cast.clasp.marks.clash,outward,1.36,e.at)
      if(e.type==='lockHit')flare('heavy',cast.clasp.marks.edge,outward,1.414,e.at)
      if(e.type==='lockHurt')flare('hurt',cast.clasp.marks.iron,outward,1.17,e.at)
@@ -200,8 +214,8 @@ export function battlefieldFX(cast){
      if(e.type==='sunGuard')flare('parry',point,outward,.741,e.at)
      if(e.type==='releaseSun'){
        flare('solar',e.point,outward,e.weapon==='mace'?1.295:.987,e.at)
-       if(e.weapon==='mace')flare('slam',e.point,outward,1.787,e.at)
      }
+     if(e.type==='quake')flare('slam',e.point,outward,1.62,e.at)
      if(e.type==='contact'){
        flare(e.kind,point??cast.target,outward,e.wave?.824:e.weapon==='sword'?1.06:1.37,e.at)
      }
@@ -211,6 +225,7 @@ export function battlefieldFX(cast){
    stars.update(s)
  }
  function render(s){
+   if(s.spears?.length)stars.pickups(s)
    shots.flush()
    fight.effects.live({time:s.elapsed,camera,events:cues,blade:live.trail(s),bolts:shots.bolts})
  }

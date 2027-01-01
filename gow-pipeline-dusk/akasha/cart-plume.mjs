@@ -100,6 +100,14 @@ export function cartPlume(wake,bindings,air,depth){
  const dynamic={uLens:{value:null},sequence:{value:0},clock:{value:0}}
  const response=new T.Vector4()
  function add(h){
+    // Reuse the warmed volume for the first actual team. Teams aren't
+    // registered until the chariots start moving.
+    if(h&&live.has(null)){
+      const item=live.get(null)
+      live.delete(null)
+      live.set(h,item)
+      return item
+    }
     const cache=winnow()
     const uniforms={...air,...bindings,...dynamic,tDepth:{value:depth},
       tPlume:{value:cache.density},uLocal:{value:cache.inverse},response:{value:response}}
@@ -109,11 +117,20 @@ export function cartPlume(wake,bindings,air,depth){
     const box=new T.Mesh(geometry,mat)
     box.matrixAutoUpdate=false
     scene.add(box)
-    const item={h,cache,box}
+    const item={cache,box}
     live.set(h,item)
     return item
  }
  return {
+    prewarm(renderer,camera){
+      if(live.size)return
+      const {box,cache}=add(null)
+      cache.density.needsUpdate=true
+      dynamic.uLens.value=camera.projectionMatrix
+      box.frustumCulled=false
+      try{renderer.render(scene,camera)}
+      finally{box.visible=false;box.frustumCulled=true}
+    },
     draw(renderer,camera,lens,index,opts={}){
       const strength=opts.wake??1.53
       if(!strength||!wake.teams.length)return

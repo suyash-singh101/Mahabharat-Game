@@ -1,4 +1,5 @@
-import {distance,clamp,shift,bearing} from './math.mjs'
+import {distance,clamp,shift,bearing,approach,smooth} from './math.mjs'
+import {approachLane} from './arena.mjs'
 
 const {max,min,sin,cos,PI}=Math
 const phases=[
@@ -7,11 +8,93 @@ const phases=[
   [['drive','haft','slam'],['sweep','backhand'],['breaker','drive'],['haft','backhand','sweep']]
 ]
 export function challenge(s,p){
+  // The final record measures resistance. Healing between rings cannot
+  // erase the wounds from the volleys, including when resuming an old save.
+  s.hp=clamp(s.hp,36,68)
+  s.stamina=84
+  s.stats.stand=0
+  s.stand={start:s.elapsed,entryHp:s.hp,wear:0,spent:0,blood:0,wind:0,ending:null}
   p.balance=0
   p.openUntil=0;p.struck=-3;p.buckled=-3;p.guardHit=-3
   p.bout=0;p.flurry=[];p.combo=0;p.step=1
   p.blocked=0;p.raised=false
   p.delay=s.time+.31
+}
+
+// Only count live combat here. Pauses, films, hit stops and the prompted
+// weapon lock cannot take away a player's remaining strength.
+export function endure(ctx,dt){
+  const {s}=ctx,q=s.stand,p=s.foe
+  if(!q||q.ending)return
+  q.spent+=dt
+  q.wear=clamp(max(q.spent/33,1-s.hp/68))
+  s.stamina=min(s.stamina,84-39*q.wear)
+  s.stats.stand=s.elapsed-q.start
+  // With no fresh bandages the cost of each exchange increases. A clean
+  // parry gives a short respite, but even perfect defence has a limit.
+  if(q.spent>3.5){
+    const exertion=s.action?.stroke?.38:s.hero.walk!=null?.22:0
+    q.blood+=dt*(1.17+2.76*q.wear+exertion)*(s.time<q.wind?.27:1)
+    if(q.blood>=1){q.blood--;s.hp=max(0,s.hp-1)}
+  }
+  if(!s.hp||p.hp<=1)return lastEffort(ctx)
+  phaseChange(ctx,p)
+}
+
+// The same final rise leads into the two simultaneous blows in the film.
+// There is no kill, victory reward, missed QTE, or checkpoint restart here.
+export function lastEffort({s,emit,consume}){
+  const q=s.stand,h=s.hero,p=s.foe
+  if(!q||q.ending)return
+  if(s.clinch)s.scene=s.clinch.scene
+  s.clinch=s.danger=s.prompt=s.message=s.action=s.previous=null
+  s.canFinish=false;s.counter=0;s.freeze=0;s.impact=null
+  s.hp=s.stamina=0;s.state='lastEffort'
+  consume()
+  h.walk=null;h.vx=h.vz=0
+  p.attack=null;p.flurry.length=0;p.push=0;p.raised=false
+  p.clip='Guard';p.at=s.time;p.speed=0
+  // He can step onto the apron during the camera move if Abhimanyu
+  // has him wedged between a fire and the outside of the wheel tracks.
+  let path=approachLane(p,h,s.radius+.38)
+  if(!path.length)path=approachLane(p,h,s.radius+1.37)
+  const travel=path.reduce((d,b,i)=>d+distance(path[i-1]??p,b),0)
+  const length=2.69+max(0,travel-1.35)/4.05
+  const retreat=distance(h,p)<2.65&&path.length===1
+  q.ending={at:s.time,length,age:0,path,travel,speed:retreat?clamp(travel,1.74,4.68):4.68}
+  s.stats.stand=s.elapsed-q.start
+  s.cleared=s.time
+  s.clearAt=s.time+length
+  s.immune=s.clearAt+1
+  emit('lastEffort')
+}
+export function finalApproach(s,dt){
+  const h=s.hero,p=s.foe,q=s.stand.ending
+  const t=q.age=s.time-q.at,left=q.length-t
+  s.stamina=0
+  const yaw=bearing(h,p)
+  h.yaw=approach(h.yaw,yaw,dt*5.3)
+  p.yaw=approach(p.yaw,yaw+PI,dt*5.6)
+  s.cameraYaw=approach(s.cameraYaw,yaw,dt*2.3)
+  const x=p.x,z=p.z
+  // Walk the distance left by the actual fight. A player can have dodged
+  // to the rim or been caught almost chest-to-chest.
+  if(q.path.length){
+    const mark=q.path[0],d=distance(p,mark)
+    const step=min(d,clamp(q.travel*4.67,.19,q.speed)*dt*smooth(t,0,.29))
+    shift(p,bearing(p,mark),step)
+    q.travel-=step
+    if(d===step)q.path.shift()
+  }
+  const stride=Math.hypot(p.x-x,p.z-z)
+  p.speed=stride/dt
+  if(stride>.0004){
+    p.dx=(p.x-x)/stride;p.dz=(p.z-z)/stride;p.travel+=stride
+  }
+  if(left<1.02&&p.clip!=='Attack'){
+    p.clip='Attack';p.technique='breaker';p.at=s.time
+    p.wind=1.28;p.recovery=.84;p.red=true
+  }
 }
 
 // The opponent commits to a foot and an order of blows at the start of
@@ -77,6 +160,7 @@ export function stagger(s,p,seconds){
 }
 export function parryClub(ctx,p){
   const {s}=ctx
+  if(s.stand)s.stand.wind=s.time+1.12
   p.balance=min(99,p.balance+21)
   p.struck=s.time
   stagger(s,p,1.119)
@@ -118,7 +202,12 @@ export function hitClub(ctx,p,a,touch,base){
 }
 export function phaseChange(ctx,p){
   const {s,emit}=ctx
-  const next=p.hp/p.max>.663?1:p.hp/p.max>.319?2:3
+  const pressure=1-p.hp/p.max
+  // A wounded checkpoint changes the stance immediately. Enter the
+  // struggle only after an exchange has actually happened in this duel.
+  const q=s.stand
+  const attrition=q?max(q.spent/33,1-s.hp/q.entryHp):0
+  const next=pressure>=.68||attrition>=.74?3:pressure>=.337||attrition>=.23?2:1
   if(next<=s.phase||p.hp<=1)return
   s.phase=next;p.bout=0
   p.flurry.length=0

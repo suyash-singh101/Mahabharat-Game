@@ -29,23 +29,27 @@ export function atlas(face){
    const u=screen[b]-x,v=screen[b+1]-y,s=screen[c]-x,t=screen[c+1]-y
    const det=u*t-v*s
    if(abs(det)<.0001)continue
-   const tri={a,b,c,x,y,z,u,v,s,t,d:1/det}
+   // Store only the triangle offset. The projected vertices are immutable
+   // and the ray table is queried during fitting, never per hair per frame.
    const x0=floor((x+min(0,u,s))/4),x1=floor((x+max(0,u,s))/4)
    const y1=floor((y+max(0,v,t))/4)
    for(let j=floor((y+min(0,v,t))/4);j<=y1;j++)for(let i=x0;i<=x1;i++){
      const index=i+j*128
      if(!bins.has(index))bins.set(index,[])
-     bins.get(index).push(tri)
+     bins.get(index).push(q)
    }
  }
  function sample(x,y){
    let hit=null,depth=3
-   for(const m of bins.get(bucket(x,y))||[]){
-     const {a,b,c,u,v,s,t,d}=m
-     const dx=x-m.x,dy=y-m.y
+   for(const q of bins.get(bucket(x,y))||[]){
+     const a=3*I[q],b=3*I[q+1],c=3*I[q+2]
+     const ax=screen[a],ay=screen[a+1]
+     const u=screen[b]-ax,v=screen[b+1]-ay,s=screen[c]-ax,t=screen[c+1]-ay
+     const d=1/(u*t-v*s)
+     const dx=x-ax,dy=y-ay
      const f=(t*dx-s*dy)*d,h=(u*dy-v*dx)*d,l=1-f-h
      if(min(l,f,h)<-.0001)continue
-     const z=m.z*l+screen[b+2]*f+screen[c+2]*h
+     const z=screen[a+2]*l+screen[b+2]*f+screen[c+2]*h
      if(z<depth)continue
      hit={a,b,c,l,f,h,x,y,z}
      depth=z

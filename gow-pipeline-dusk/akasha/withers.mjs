@@ -15,7 +15,7 @@ function rein({x,y,z}){
  const h=1.474+1.23*(k-.273)**2
  return abs(a-w)<radius&&abs(y-h)<.043
 }
-export function unfetter(g){
+export function* unfetter(g){
  const {position:p}=g.attributes
  const points=[],original=[],weld=new Map(),indices=[]
  const merged=Array.from({length:p.count},(_,i)=>{
@@ -27,6 +27,7 @@ export function unfetter(g){
    }
    return weld.get(key)
  })
+ yield
  const n=points.length,parent=Int32Array.from({length:n},(_,i)=>i)
  function root(i){
   while(i!==parent[i]){parent[i]=parent[parent[i]];i=parent[i]}
@@ -43,6 +44,7 @@ export function unfetter(g){
  const count=new Uint32Array(n)
  for(const i of indices)count[root(i)]++
  const body=count.indexOf(max(...count))
+ yield
  const edges=new Map()
  const id=new Map(),pos=[],out=[],ids=[],near=[]
  function add(i){
@@ -63,6 +65,7 @@ export function unfetter(g){
     if(!edges.delete(y*n+x))edges.set(x*n+y,[x,y])
   }
  }
+ yield
  const chain=new Map(edges.values())
  if(edges.size!==chain.size)throw Error('Bridle cut crosses itself')
  const fair=new Set()
@@ -102,6 +105,7 @@ export function unfetter(g){
  }
  const copy=pos.map(p=>p.clone())
  for(let pass=0;pass<22;pass++){
+   if(pass%6===0)yield
    for(const j of fair){
     const v=copy[j].set(0,0,0)
     for(const k of near[j])v.add(pos[k])
@@ -109,6 +113,7 @@ export function unfetter(g){
    }
    for(const j of fair)pos[j].lerp(copy[j],.558*influence[j])
  }
+ yield
  neckline(pos)
  const xyz=new Float32Array(pos.length*3)
  for(let i=0;i<pos.length;i++)pos[i].toArray(xyz,3*i)

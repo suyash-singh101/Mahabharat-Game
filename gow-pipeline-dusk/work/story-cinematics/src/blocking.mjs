@@ -203,6 +203,28 @@ function atmosphere(world,id,action,art){
   })
   effects.push((t,u)=>shields.forEach(fn=>fn(u)))
  }
+ if(action==='incoming'){
+  // One full-size arrow crosses between the camera and the prince.
+  // Bake a short shutter exposure into the cel at this shot's speed.
+  const shaft=cel(near,22,[-75,-28,946,56],c=>{
+   c.globalAlpha=.14
+   for(let i=-8;i<=8;i++){
+    c.save();c.translate(i*7,0)
+    path(c,'M0 0L68 -14L58 -5H804V5H58L68 14Z','#2d1820')
+    path(c,'M0 0L68 -14L52 -4Z M62 -5H804V-3H62Z','#f8bb70')
+    path(c,'M682 0L743 -18H799L786 0L799 18H743Z','#572231')
+    path(c,'M702 -3L746 -14H785L735 -3Z','#fcd28c')
+    c.restore()
+   }
+  },{density:1})
+  shaft.mesh.rotation.z=.075
+  effects.push(t=>{
+   // Midpoint passes the lens with the whistle at 50.13 seconds.
+   const dx=(t-.26)*7400
+   shaft.mesh.visible=Math.abs(dx)<1120
+   shaft.mesh.position.set(24-dx,302-.075*dx,0)
+  })
+ }
  if(['gallop','arrows','volley','hit','break','burst'].includes(action)){
   // Each shaft occupies its own depth plane and crosses in firing order.
   const fracture=['break','burst'].includes(action)

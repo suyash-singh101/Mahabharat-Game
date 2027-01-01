@@ -26,7 +26,9 @@ function originalShield(body,origin,rotation){
   part.push(a,b,c)
  }
  geo.setIndex(keep.concat(hide))
- return elite=>geo.setDrawRange(0,elite?keep.length:index.length)
+ // A callback here can retain the whole inlined Forge build, including
+ // the unpacked armour and shield. Only the two index counts survive.
+ return {geo,hardwareCount:keep.length,fullCount:index.length}
 }
 
 function hub(g,heavy){

@@ -153,6 +153,7 @@ const DISPLAY_FRAG = /* glsl */ `
   uniform sampler2D tGlare;
   uniform vec2 uResolution;
   uniform float uSubject;
+  uniform float uTaaDepth;
   uniform float uExposure;
   ${displayTransform}
   uniform float uTime;
@@ -209,31 +210,53 @@ const DISPLAY_FRAG = /* glsl */ `
   }
 
 
+  // Recover in-focus microcontrast after temporal reconstruction. Work
+  // on linear luminance, preserve hue and suppress halos at silhouettes.
+  vec3 focusedDetail(vec3 rgb) {
+    vec2 d = 1.0 / uResolution;
+    vec4 adjacent = vec4(
+      luma(textureLod(tTaa, vUv - vec2(d.x, 0.), 0.).rgb),
+      luma(textureLod(tTaa, vUv + vec2(d.x, 0.), 0.).rgb),
+      luma(textureLod(tTaa, vUv - vec2(0., d.y), 0.).rgb),
+      luma(textureLod(tTaa, vUv + vec2(0., d.y), 0.).rgb)
+    );
+    float y = luma(rgb), avg = dot(adjacent, vec4(.25));
+    float lo = min(y, min(min(adjacent.x, adjacent.y), min(adjacent.z, adjacent.w)));
+    float hi = max(y, max(max(adjacent.x, adjacent.y), max(adjacent.z, adjacent.w)));
+    float gain = .78 * (1. - smoothstep(.28, .85, (hi - lo) / (.025 + hi)));
+    float detail = clamp(gain * (y - avg), -.16 * (hi - lo), .16 * (hi - lo));
+    return rgb * (1. + detail / (.018 + y));
+  }
+
   // A far-field thin-lens approximation. Only gather samples farther than
   // the subject's rear plane, so steel and hair never bleed onto the sky.
-  vec3 farLens(vec3 center) {
-    float subj=abs(uSubject);
-    if(subj<=0.0) return center;
-    float z = linearDepth(textureLod(tDepth,vUv,0.).r);
-    float limit = subj*1.19+.21;
-    float radius = clamp(1.-limit/z,0.,1.)*min(6.5,16./subj)*uResolution.y/1080.;
-    if(radius<.48) return center;
-    vec2 d = radius/uResolution;
-    vec3 sum=center*1.05;
-    float weights=1.05;
-    int taps=uSubject<0.0?8:15;
-    float invTaps=1.0/float(taps);
-    for(int i=0;i<15;i++) {
-      if(i>=taps) break;
-      float f=float(i)+.5;
-      float a=f*2.399963;
-      vec2 uv=vUv+d*sqrt(f*invTaps)*vec2(cos(a),sin(a));
-      float depth=linearDepth(textureLod(tDepth,uv,0.).r);
-      float weight=smoothstep(limit*.93,limit*1.24,depth);
-      sum+=weight*textureLod(tTaa,uv,0.).rgb;
-      weights+=weight;
+  // When TAA is active, read its full-resolution temporally stabilized eye
+  // depth from tTaa.a instead of raw jittered tDepth to prevent silhouette strobing.
+  vec3 farLens(vec4 taaSample) {
+    vec3 center = taaSample.rgb;
+    float subj = abs(uSubject);
+    if (subj <= 0.0) return center;
+    float z = uTaaDepth > 0.5 ? taaSample.a : linearDepth(textureLod(tDepth, vUv, 0.).r);
+    float limit = subj * 1.19 + .21;
+    float radius = clamp(1. - limit / max(z, 0.01), 0., 1.) * min(6.5, 16. / subj) * uResolution.y / 1080.;
+    if (radius < .48) return uTaaDepth > .5 ? focusedDetail(center) : center;
+    vec2 d = radius / uResolution;
+    vec3 sum = center * 1.05;
+    float weights = 1.05;
+    int taps = uSubject < 0.0 ? 8 : 15;
+    float invTaps = 1.0 / float(taps);
+    for (int i = 0; i < 15; i++) {
+      if (i >= taps) break;
+      float f = float(i) + .5;
+      float a = f * 2.399963;
+      vec2 uv = vUv + d * sqrt(f * invTaps) * vec2(cos(a), sin(a));
+      vec4 tap = textureLod(tTaa, uv, 0.);
+      float depth = uTaaDepth > 0.5 ? tap.a : linearDepth(textureLod(tDepth, uv, 0.).r);
+      float weight = smoothstep(limit * .93, limit * 1.24, depth);
+      sum += weight * tap.rgb;
+      weights += weight;
     }
-    return mix(center,sum/weights,smoothstep(.48,1.3,radius));
+    return mix(center, sum / weights, smoothstep(.48, 1.3, radius));
   }
   vec3 gradedDisplay(vec3 taaCol) {
     vec3 bloom = textureLod(tBloom, vUv, 0.0).rgb;
@@ -323,11 +346,12 @@ const DISPLAY_FRAG = /* glsl */ `
         if (distancePx < 2.0) color *= 0.46;
       }
     } else {
-      vec3 taaCol = textureLod(tTaa, vUv, 0.0).rgb;
-      color = uFilmGrade ? gradedDisplay(farLens(taaCol)) : rawDisplay(taaCol);
+      vec4 taaSample = textureLod(tTaa, vUv, 0.0);
+      color = uFilmGrade ? gradedDisplay(farLens(taaSample)) : rawDisplay(taaSample.rgb);
     }
-    // Store perceptual luma in alpha for the zero-extra-dot FXAA 3.11 edge pass.
-    outColor = vec4(color, luma(color));
+    // Only the intermediate FXAA target needs luma. Sending it to the
+    // premultiplied canvas leaks the page background through the grade.
+    outColor = vec4(color, uDeferGrain ? luma(color) : 1.0);
   }
 `
 
@@ -361,10 +385,11 @@ const FXAA_FRAG = /* glsl */ `
     float lumaMax = max(lumaM, max(max(lumaN, lumaS), max(lumaE, lumaW)));
     float lumaRange = lumaMax - lumaMin;
 
+    float edgeThresh = max(0.052, lumaMax * 0.135);
+    float edgeBlend = smoothstep(edgeThresh * 0.80, edgeThresh * 1.45, lumaRange);
+
     vec3 rgb = center.rgb;
-    float isEdge = 0.0;
-    if (lumaRange >= max(0.042, lumaMax * 0.118)) {
-      isEdge = 1.0;
+    if (edgeBlend > 0.001) {
       float lumaNW = textureLod(tSource, vUv + vec2(-uInvRes.x,  uInvRes.y), 0.0).a;
       float lumaNE = textureLod(tSource, vUv + vec2( uInvRes.x,  uInvRes.y), 0.0).a;
       float lumaSW = textureLod(tSource, vUv + vec2(-uInvRes.x, -uInvRes.y), 0.0).a;
@@ -437,19 +462,24 @@ const FXAA_FRAG = /* glsl */ `
       bool correctVariation = ((isDir1 ? lumaEnd1 : lumaEnd2) < 0.0) != isLumaCenterSmaller;
       float finalOffset = correctVariation ? pixelOffset : 0.0;
 
-      // Sub-pixel aliasing blend (gentle cap so fine armor/text textures stay crisp).
+      // Conservative sub-pixel blend (TAA already resolves sub-pixel AA; a high
+      // cap causes 1px specular glints and hair strands to hunt frame-to-frame).
       float lumaAvg = (2.0 * (lumaNS + lumaEW) + lumaCorners) / 12.0;
       float subOff1 = clamp(abs(lumaAvg - lumaM) / lumaRange, 0.0, 1.0);
       float subOff2 = (-2.0 * subOff1 + 3.0) * subOff1 * subOff1;
-      float subFinal = subOff2 * subOff2 * 0.58;
+      float subFinal = subOff2 * subOff2 * 0.28;
       finalOffset = max(finalOffset, subFinal);
 
       vec2 finalUv = vUv;
       if (horizontal) finalUv.y += finalOffset * stepLen;
       else finalUv.x += finalOffset * stepLen;
-      rgb = textureLod(tSource, finalUv, 0.0).rgb;
-    } else if (uSharp > 0.001) {
-      // Gentle RCAS contrast recovery on interior pixels only (never on aliased edges).
+      vec3 aaRgb = textureLod(tSource, finalUv, 0.0).rgb;
+      rgb = mix(center.rgb, aaRgb, edgeBlend);
+    }
+    // Smooth dead-zone handoff so pixels near the edge threshold never flip-flop
+    // between FXAA blur and RCAS sharpening on consecutive frames.
+    float sharpMask = 1.0 - smoothstep(edgeThresh * 0.42, edgeThresh * 0.95, lumaRange);
+    if (uSharp > 0.001 && sharpMask > 0.001) {
       vec3 cN = textureLod(tSource, vUv + vec2(0.0, uInvRes.y), 0.0).rgb;
       vec3 cS = textureLod(tSource, vUv - vec2(0.0, uInvRes.y), 0.0).rgb;
       vec3 cE = textureLod(tSource, vUv + vec2(uInvRes.x, 0.0), 0.0).rgb;
@@ -457,7 +487,7 @@ const FXAA_FRAG = /* glsl */ `
       vec3 mn = min(rgb, min(min(cN, cS), min(cE, cW)));
       vec3 mx = max(rgb, max(max(cN, cS), max(cE, cW)));
       vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
-      float w = -uSharp * 0.25 * sqrt(max(amp.r, max(amp.g, amp.b)));
+      float w = -uSharp * sharpMask * 0.25 * sqrt(max(amp.r, max(amp.g, amp.b)));
       rgb = clamp((rgb + (cN + cS + cE + cW) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
     }
 
@@ -503,6 +533,7 @@ export function createPostGradePass(width, height,print) {
     tBloom: { value: black },tGlare:{value:black},
     uResolution: { value: new THREE.Vector2() },
     uSubject: {value:0},
+    uTaaDepth: { value: 0 },
     uExposure: { value: 1.0 },
     uTime: { value: 0 },
     uSplitPos: { value: 0.5 },
@@ -585,6 +616,7 @@ export function createPostGradePass(width, height,print) {
       display.tVelocity.value = velTex ?? black
       const subj = toggles?.lens===false||toggles?.taa===false?(cam?.userData.subject??0):0
       display.uSubject.value = toggles?.fastLens && subj > 0 ? -subj : subj
+      display.uTaaDepth.value = toggles?.taaDepth ? 1 : 0
       display.uTime.value = time ?? 0
       display.uPrint.value.set(toggles?.print??1.88,toggles?.balance??.57,0,0)
       display.uExposure.value = toggles?.exposure ?? 1.0
@@ -592,13 +624,17 @@ export function createPostGradePass(width, height,print) {
       display.uFilmGrade.value = filmGradeOn
       display.uDebugMode.value = Math.max(0, DEBUG_MODES.indexOf(debugMode))
       fog.sync(froxelFog, cam, toggles?.froxelFog !== false)
-      const doFxaa = filmGradeOn && debugMode === 'final' && toggles?.fxaa !== false
+      // Post-tonemap FXAA uses discrete edge-direction switches that re-introduce
+      // 3-10x temporal shimmer when layered over TAA. Keep it as fallback when
+      // TAA is disabled, or when explicitly forced via toggles.fxaa === true.
+      const doFxaa = filmGradeOn && debugMode === 'final' &&
+        (toggles?.fxaa === true || (toggles?.fxaa !== false && toggles?.taa === false))
       display.uDeferGrain.value = doFxaa
       if (doFxaa) {
         draw(renderer, fxaaRT, displayMat)
         fxaa.uTime.value = time ?? 0
         const scale = toggles?.renderScale ?? 1
-        fxaa.uSharp.value = scale < 0.99 ? Math.min(0.42, (1 - scale) * 1.1 + 0.08) : 0.08
+        fxaa.uSharp.value = scale < 0.99 ? Math.min(0.24, (1 - scale) * 0.65 + 0.04) : 0.04
         draw(renderer, null, fxaaMat)
       } else {
         draw(renderer, null, displayMat)
@@ -637,7 +673,7 @@ export function createPostGradePass(width, height,print) {
   }
 
   resize(width, height)
-  return { setDebugContext, render, resize, dispose }
+  return { setDebugContext, render, resize, dispose, hdrMaterials:[downMat,upMat], displayMat }
 }
 
 

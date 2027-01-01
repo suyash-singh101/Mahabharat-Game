@@ -147,7 +147,7 @@ const pigment=/* glsl */`
  float irisArc=flDrop((q.y+1.41)/3.53);
  color*=1.-flLens.w*(.26*limbus+skirt+.125*ring*(1.-pupil)*irisArc);
  color*=1.-flLens.w*(1.-ring)*(.064+.086*(1.-edge)+.094*(1.-occlUpper));
- diffuseColor.rgb*=color*mix(vec3(.928,.984,1.033),vec3(1.27,1.36,1.42),ring);
+ diffuseColor.rgb*=color*mix(vec3(1.22,1.33,1.46),vec3(1.48,1.58,1.67),ring);
  portIris=ring;portSharp=detail;portFibre=ring*(1.-pupil);
  flPupil=pupil;flLimbal=rim;flFine=hair;
  flShade=opening*edge*(.13+.87*slit);
@@ -220,14 +220,14 @@ const reflection=/* glsl */`
    float halfPixel=.5*angular;
    float edgeSoft=max(.014,halfPixel);
    vec2 pin=(d-vec2(-.045,.012))*vec2(.954,1.167);
-   float glintShape=length(pin)-.035+.018*scatterMask;
+   float glintShape=length(pin)-.056+.018*scatterMask;
    float mark=1.-smoothstep(-edgeSoft,edgeSoft+.007,glintShape);
    float resolution=min(1.,.085/angular);
    float eyelash=1.-.42*flDrop(13.4*flPattern(142.*d.x+4.*d.y))*.91*hair;
    float breakup=.37+.28*flPattern(34.1*d.x+4.7*d.y)+.14*scatterMask;
    float soft=flDrop((pin.x+.013)/.108)*flDrop((pin.y-.018)/.096);
    bounce+=energy*eyelash*(vec3(.093,.127,.187)*pane*gap*breakup+
-     vec3(.036,.043,.054)*soft+vec3(1.34,1.24,1.073)*mark*resolution);
+     vec3(.036,.043,.054)*soft+vec3(2.19,2.04,1.86)*mark*resolution);
    // Cut the reflected light through an irregular canopy of foreground
    // lashes. The same globe seen through a different aperture has a
    // different shape and falloff in the reflection.
@@ -242,7 +242,7 @@ const reflection=/* glsl */`
    openSky*=1.-.63*flLens.z;
    float exitPupil=smoothstep(.4,1.3,roof);
    bounce*=mix(.31,1.,portIris)*(.46+.54*exitPupil);
-   float returnLight=flShade*mix(.92,1.125,flEye.x);
+   float returnLight=sqrt(flShade)*mix(.92,1.125,flEye.x);
    reflectedLight.indirectSpecular*=.197*flShade;
    reflectedLight.indirectSpecular+=(reflected+openSky+bounce)*returnLight;
    reflectedLight.indirectSpecular+=flLine*(1.-.73*flLens.w)*(.067+.094*sky+.093*flEye.x)*vec3(.927,.772,.648);

@@ -42,7 +42,7 @@ export function checkTiming(f,tick,press){
   f.enter(3)
   const events=[],pauses=[]
   let frozen=false
-  for(let i=0;i<210;i++){
+  for(let i=0;i<Math.max(210,Number(Object.keys(inputs).at(-1))+71);i++){
    if(inputs[i])press(inputs[i])
    const before=f.bout.s.time
    events.push(...tick(1/120))
@@ -67,17 +67,30 @@ export function checkTiming(f,tick,press){
  const [cut,back]=timed('JJ',{0:'light',48:'light'},['cut','return'],[[1,0],[2,0]])
  timed('LJ',{0:'heavy',48:'light'},['cleave','pursue'],[[1,0],[2,0],[2,1]])
  const [cleave,crush]=timed('LL',{0:'heavy',72:'heavy'},['cleave','crush'],[[1,0],[2,0]])
- for(const [id,now,prior] of [['cut',cut,24],['return',back,21],['cleave',cleave,63],['crush',crush,53]]){
+ // The planted opening and return cross at source frames 11 and 11.
+ // Test the measured first intercept on each sweep at 120 Hz.
+ assert(Math.abs(cut-43)<=1&&Math.abs(back-41)<=1,'close cuts '+cut+' / '+back)
+ for(const [id,now,prior] of [['cleave',cleave,63],['crush',crush,53]]){
   assert(Math.abs(now-prior/.75)<=1,id+' contact should follow the slower swing')
  }
- timed('JJ delayed J',{0:'light',48:'light',138:'light'},['cut','return','low'],[[1,0],[2,0],[3,0],[3,1]])
+ timed('JJ delayed J',{0:'light',48:'light',183:'light'},['cut','return','low'],[[1,0],[2,0],[3,0]])
  // A finisher only becomes available once the cleave actually hits.
  timed('LE early',{0:'heavy',72:'finish'},['cleave'],[[1,0]])
  timed('LE',{0:'heavy',90:'finish'},['cleave','finish'],[[1,0],[2,0]])
  for(const defense of ['guard','dodge']){
   timed('JJ '+defense,{0:'light',30:'light',31:defense},['cut'],[[1,0]],defense)
  }
- console.log('Passed',report.length,'attack sequences')
+ // Do not let exhausted cuts keep a spearman stunned indefinitely.
+ for(const key of ['light','heavy']){
+  f.enter(3)
+  for(let i=0;i<45*40;i++){
+   if(i%5===0)press(key)
+   tick(1/45)
+   if(f.bout.s.state==='lost'||f.bout.s.state==='won')break
+  }
+  assert.equal(f.bout.s.state,'lost',key+' mash defeated the Vanguard')
+ }
+ console.log('Passed',report.length,'attack sequences and both fatigue checks')
  return report
 }
 

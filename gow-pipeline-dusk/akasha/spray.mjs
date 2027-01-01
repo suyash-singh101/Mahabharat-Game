@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {wheelSpray} from './scud.mjs'
-import {waterline} from './waterline.mjs'
+import {waterline,sprayBlend} from './waterline.mjs'
 import {capacity} from './runoff.mjs'
 
 // Draw between the opaque fog resolve and temporal reconstruction. Sample
@@ -56,7 +56,7 @@ const wet=/* glsl */`
         result=vec4(clay,alpha);
         return;
       }
-    const float foam=.073;
+    const float foam=.146;
     float cosI=clamp(dot(N,V),0.,1.);
     vec3 R=reflect(-V,N);
     vec3 D=refract(-V,N,.75019);
@@ -86,7 +86,7 @@ const wet=/* glsl */`
     vec3 daylight=uSunColor*(pow(glint,268.)*7.8+pow(glint,41.)*.29);
     colour+=vis*(daylight+uSunColor*backlight*.39);
     float source=pow(max(0.,dot(D,uSunDir)),33.);
-    colour+=scatter*(.17*F+.163);
+    colour+=max(scatter,vec3(.13,.161,.203))*(.31*F+.281);
     colour+=uSunColor*((.16+.54*vis)*source+.59*pow(glint,17.));
     colour+=uSunColor*(.048+.105*vis);
     result=vec4(max(vec3(.00001),colour*uGain),clamp(alpha,0.,1.));
@@ -97,7 +97,7 @@ function droplets(uniforms,n=capacity*320,detail=2){
  const surface=new T.InstancedBufferAttribute(new Float32Array(n*3),3).setUsage(T.DynamicDrawUsage)
  g.setAttribute('particle',surface)
  const material=new T.ShaderMaterial({name:'Droplets and soil • transmitted sun',glslVersion:T.GLSL3,
-   uniforms,vertexShader:vertex,fragmentShader:wet,transparent:true,depthWrite:false,depthTest:false})
+   uniforms,vertexShader:vertex,fragmentShader:wet,transparent:true,depthWrite:false,depthTest:false,...sprayBlend})
  const mesh=new T.InstancedMesh(g,material,n)
  mesh.name='Rain • drops'
  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -168,9 +168,9 @@ export function rainSpray(scene,light,rt,wake,soil){
  let previous=null,serial=-1,scale=0
  return {
    draw(renderer,camera,raster,toggles){
-     const power=toggles?.spray??.924
+     const power=toggles?.spray??1.8
      const moving=lifted&&wake.teams.some(h=>h.pulses.length)
-     const speed=toggles?.shed??1.
+     const speed=toggles?.shed??1.33
      if(!(stream.bursts.length&&power)&&!(moving&&speed))return
      if(moving&&speed){
        if(!spray){
@@ -190,25 +190,27 @@ export function rainSpray(scene,light,rt,wake,soil){
      }
      uniforms.tField.value=scene.environment
      uniforms.tDay.value=sunLight.shadow.map?.depthTexture
-     uniforms.uGain.value=toggles?.sprayLight??1
+     uniforms.uGain.value=toggles?.sprayLight??1.6
      uniforms.uLens.value.copy(raster)
      if(stream.bursts.length&&power)fluid.draw(renderer,camera,power,toggles)
      if(particles.mesh.visible||spray?.mesh.visible)renderer.render(overlay,camera)
    },
-   prewarm(renderer,camera){
+   async prewarm(renderer,camera){
      uniforms.tField.value=scene.environment
      uniforms.tDay.value=sunLight.shadow.map?.depthTexture??null
      uniforms.uLens.value.copy(camera.projectionMatrix)
      const prevVis=particles.mesh.visible,prevCount=particles.mesh.count
      try{
        particles.mesh.visible=true
-       particles.mesh.count=Math.max(1,prevCount)
-       renderer.compile(overlay,camera)
+       // Upload the splash instance streams at the same time as the
+       // waterline tracks, before the first moving spear disturbs them.
+       particles.mesh.count=0
+       renderer.render(overlay,camera)
      }finally{
        particles.mesh.visible=prevVis
        particles.mesh.count=prevCount
      }
-     fluid.prewarm?.(renderer,camera)
+     await fluid.prewarm?.(renderer,camera)
    },
    dispose(){
      fluid.dispose()

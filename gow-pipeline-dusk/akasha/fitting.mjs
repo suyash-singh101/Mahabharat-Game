@@ -19,7 +19,7 @@ function chain(model,shield){
 }
 
 const position=(o,pt)=>o.getWorldPosition(pt)
-export function fitting(hero,rig){
+export function fitting(hero,rig,feet){
  const sword=chain(hero.model,false),shield=chain(hero.model,true)
  const src=V(),goal=V(),grad=V(),tmp=V(),axis=V(),basis=Q(),rot=Q(),local=Q()
  const inv=new T.Matrix3()
@@ -37,7 +37,7 @@ export function fitting(hero,rig){
  }
  function reset(){rewind();change=null}
  function request(a,defender,touch,time){
-   const ram=a.id==='ram'
+   const ram=a.stroke.motion==='ram'
    const prop=ram?rig.shield:rig.sword,path=ram?shield:sword
    const pivot=position(path[4].joint,V())
    const hit=pair(prop,defender,touch.point,ram,pivot,before[ram?1:0])
@@ -106,10 +106,23 @@ export function fitting(hero,rig){
    if(age>.132||age<0||s.action?.serial!==h.serial){change=null;return}
    if(age>.009||h.fixed===s.time)return
    h.fixed=s.time
-   h.soldier.group.updateMatrixWorld(true)
-   h.soldier.cloth?.plates?.()
-   h.soldier.group.updateMatrixWorld(true)
-   locate(h,goal)
+   const {group,cloth}=h.soldier
+   group.updateMatrixWorld(true)
+   // Planting a defender's feet moves the thigh plates under the blade.
+   // Sample the same pose as the draw, then unwind it before the next tick.
+   const legs=feet?.get(group)
+   try{
+     legs?.fit()
+     cloth?.plates?.()
+     group.updateMatrixWorld(true)
+     locate(h,goal)
+   }finally{
+     if(legs){
+       legs.reset()
+       cloth?.plates?.()
+       group.updateMatrixWorld(true)
+     }
+   }
    if(goal.distanceToSquared(h.point)>.135**2)goal.copy(h.point)
    for(const j of h.path){
      j.from.copy(j.joint.quaternion)

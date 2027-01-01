@@ -95,7 +95,7 @@ export function eyeline(rows,I,{sx,sy,py,pz}){
        skin.position.array[v.j+1]-=sy*displacement
        xyz[v.index+1]-=sy*displacement
        v.Y+=displacement
-       if(skin.faceStress)skin.faceStress.array[4*(v.j/3)]+=min(.123,abs(displacement)*.24)
+       if(skin.faceStress)skin.faceStress.array[v.j]+=min(.123,abs(displacement)*.24)
      }
    }
    report.seam={before,after:inspect?sample():null}

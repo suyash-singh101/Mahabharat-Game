@@ -36,7 +36,7 @@ export function dressEnemy(name,scene,rank=-1){
   const damage=!!on&&elite&&!heavy
   suit.set(elite,damage)
   lance?.set(elite,false)
-  cover?.(elite)
+  if(cover)cover.geo.setDrawRange(0,elite?cover.hardwareCount:cover.fullCount)
  }
  function setBoss(on){elite=!!on;setBroken(false)}
  setBoss(false)

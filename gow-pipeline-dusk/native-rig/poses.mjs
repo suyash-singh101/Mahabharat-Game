@@ -1,3 +1,4 @@
+import {decode64} from '../akasha/bytes.mjs'
 import {MathUtils} from 'three'
 import {vec,quat} from './anatomy.mjs'
 
@@ -8,7 +9,7 @@ export function motionData(source){
  if(decoded.has(source))return decoded.get(source)
  const data={}
  for(const [id,m] of Object.entries(source)){
-   const raw=new Int16Array(Uint8Array.from(atob(m.q),x=>x.charCodeAt(0)).buffer)
+   const raw=new Int16Array(decode64(m.q).buffer)
    const span=4*(m.end-m.first+1)
    const channels=m.keys.map((name,i)=>[name,Float32Array.from(raw.subarray(span*i,span*(i+1)),n=>n/32767)])
    data[id]={...m,channels}

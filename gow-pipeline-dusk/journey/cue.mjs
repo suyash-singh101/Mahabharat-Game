@@ -1,12 +1,6 @@
+import {glyphs,mouseButtons} from '../combat-controls.mjs'
 import {clamp,mix,smooth} from './math.mjs'
 const {min,max,sin,cos,PI}=Math
-export const glyphs={
-  keys:{light:'J',heavy:'L',guard:'K',dodge:'Space',burst:'U',finish:'E',target:'Q'},
-  mouse:{light:'LMB',heavy:'MMB',guard:'RMB',dodge:'Space',burst:'U',finish:'E',target:'Q'},
-  dual:{light:'R1',heavy:'R2',guard:'L1',dodge:'×',burst:'△',finish:'○',target:'R3'},
-  pad:{light:'RB',heavy:'RT',guard:'LB',dodge:'A',burst:'Y',finish:'B',target:'RS'},
-  touch:{light:'Tap',heavy:'Hold',guard:'Tap',dodge:'Tap',burst:'Tap',finish:'Tap'}
-}
 export function promptUI(parent,game,flags,set){
  const root=document.createElement('div')
  root.className='exchange'
@@ -82,13 +76,17 @@ export function promptUI(parent,game,flags,set){
    root.style.opacity=1
    cue.style.setProperty('--k',(.991+.39*warm+.052*press+.043*beat*(1-left)).toFixed(4))
    const loc={bind:[.498,.678],throw:[.489,.681],pennant:[.49,.651],mahout:[.539,.642],swerve:[.451,.707],
-     leap:[.495,.644],cover:[.677,.633],brace:[.685,.583],lift:[.617,.642],take:[.301,.549],
+     leap:[.495,.644],cover:[.677,.633],brace:[.685,.583],lift:[.754,.553],take:[.301,.549],
      rise:[.317,.61],resist:[.507,.744],reverse:[.538,.712],split:[.512,.702],broadhead:[.594,.73]}[p.effect]??[.5,.625]
    cue.style.left=(innerWidth<540?50:loc[0]*100)+'%'
    cue.style.top=min(innerHeight-83,innerHeight*(innerWidth<innerHeight?.786:loc[1]))+'px'
  }
+ cue.addEventListener('contextmenu',e=>e.preventDefault())
  cue.addEventListener('pointerdown',e=>{
-   if(!game.s.prompt)return
+   const p=game.s.prompt
+   if(!p)return
+   // Clicking the prompt itself must obey the same mouse mapping as the field.
+   if(e.pointerType==='mouse'&&p.key!==mouseButtons[e.button])return
    e.stopPropagation();e.preventDefault()
    flags.device=e.pointerType==='mouse'?'mouse':'touch'
    cue.setPointerCapture(e.pointerId)

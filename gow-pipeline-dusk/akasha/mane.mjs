@@ -8,11 +8,22 @@ const skins=new Map()
 
 // The guide curves carry the long waves. Bundle curls, parted ends and
 // flyaway hairs are smaller variations in the transported normal plane.
-function comb(guides,seed,white){
+// Guide lengths and curls depend only on the horse's seed. Both teams
+// use the same strands and joints, with independent colours and poses.
+export function comb(guides,seed){
  let state=137181+(seed?21377:0)
  const rnd=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296)
  const sym=()=>rnd()*2-1
- const P=[],N=[],I=[],C=[],J=[],W=[],gauge=[],pull=[]
+ // A tuft contains at most six strips. Allocate once, write directly
+ // into the final formats and trim the unused tail after combing.
+ const {rows,horsetail,forelocks}=guides
+ const short=rows.length*182+68,long=(horsetail.length-1)*36
+ const capacity=12*(short*15+long*28)
+ const P=new Float32Array(3*capacity),N=new Float32Array(3*capacity)
+ const C=new Float32Array(3*capacity),silver=new Float32Array(3*capacity),J=new Uint16Array(4*capacity)
+ const W=new Float32Array(4*capacity),gauge=new Float32Array(4*capacity)
+ const pull=new Float32Array(2*capacity),I=new Uint32Array(36*(short*14+long*27))
+ let count=0,indices=0
  function tuft(A,B,mix,amount,region,R){
    const tail=region==='tail',front=region==='forelock',steps=tail?27:14
    const n=A.N
@@ -24,8 +35,8 @@ function comb(guides,seed,white){
    const bark=rnd()
    const clumped=.09+.761*rnd()
    const spiral=(.06+.153*rnd())*freq*sym()
-   const base=new T.Color(white?(bark<.17?0x796957:bark<.43?0xb6a389:0xdacbb1):
-     (bark<.21?0x201716:bark<.44?0x32221b:0x251d1b)).multiplyScalar(light)
+   const base=new T.Color(bark<.21?0x201716:bark<.44?0x32221b:0x251d1b).multiplyScalar(light)
+   const pale=new T.Color(bark<.17?0x796957:bark<.43?0xb6a389:0xdacbb1).multiplyScalar(light)
    for(let l=0;l<amount;l++){
      const fine=l>1
      const w=(front?.774:1)*(l===0?.00168+.00137*rnd():l===1?.00089+.00113*rnd():.00026+.00051*rnd())
@@ -35,9 +46,10 @@ function comb(guides,seed,white){
      const roll=twist+2.26*l+sym()*.34
      const split=fine?.12+.75*rnd():.08*rnd()
      const spread=rnd()*TAU
-     const dye=base.clone().multiplyScalar(.87+.39*rnd())
+     const tint=.87+.39*rnd()
+     const dye=base.clone().multiplyScalar(tint),white=pale.clone().multiplyScalar(tint)
      const seed=rnd()
-     const first=P.length/3
+     const first=count
      let px=0,py=0
      const escape=.227+.277*(radius/R)+.336*(fine?1:.38)
      for(let j=0;j<=steps;j++){
@@ -62,21 +74,25 @@ function comb(guides,seed,white){
        const brightness=.49+.536*smoothstep(t,0,.27)+.416*smoothstep(t,.692,1.)
        const ambient=min(1,escape*(.63+.404*smoothstep(t,0,.37))+.246*t)
        for(const s of [-1,1]){
-         P.push(x+s*width*cos(radial),y+s*width*sin(radial),0)
-         N.push(-sin(radial),cos(radial),dx*sin(radial)-dy*cos(radial))
-         C.push(dye.r*brightness,dye.g*brightness,dye.b*brightness)
-         J.push(A0,A0+1,B0,B0+1)
-         W.push((1-e)*(1-v),e*(1-v),(1-e)*v,e*v)
-         gauge.push(s*width+.017*seed,distance*u,seed,ambient)
-         pull.push(dx,dy,1)
+         const k=3*count,b=4*count++
+         P[k]=x+s*width*cos(radial);P[k+1]=y+s*width*sin(radial)
+         N[k]=-sin(radial);N[k+1]=cos(radial);N[k+2]=dx*sin(radial)-dy*cos(radial)
+         C[k]=dye.r*brightness;C[k+1]=dye.g*brightness;C[k+2]=dye.b*brightness
+         silver[k]=white.r*brightness;silver[k+1]=white.g*brightness;silver[k+2]=white.b*brightness
+         J[b]=A0;J[b+1]=A0+1;J[b+2]=B0;J[b+3]=B0+1
+         W[b]=(1-e)*(1-v);W[b+1]=e*(1-v);W[b+2]=(1-e)*v;W[b+3]=e*v
+         gauge[b]=s*width+.017*seed;gauge[b+1]=distance*u;gauge[b+2]=seed;gauge[b+3]=ambient
+         pull[2*count-2]=dx;pull[2*count-1]=dy
        }
        px=x;py=y
        const h=first+2*j
-       if(j)I.push(h-2,h,h-1,h,h+1,h-1)
+       if(j){
+         I[indices++]=h-2;I[indices++]=h;I[indices++]=h-1
+         I[indices++]=h;I[indices++]=h+1;I[indices++]=h-1
+       }
      }
    }
  }
- const {rows,horsetail,forelocks}=guides
  function fringe(row,n,width,r){
    for(let i=0;i<n;i++){
     const t=(i+rnd())/n*(row.length-1),j=floor(t)
@@ -94,23 +110,30 @@ function comb(guides,seed,white){
    }
  }
  const geometry=new T.BufferGeometry()
- geometry.setIndex(I)
- geometry.setAttribute('position',new T.Float32BufferAttribute(P,3))
- geometry.setAttribute('normal',new T.Float32BufferAttribute(N,3))
- geometry.setAttribute('color',new T.Float32BufferAttribute(C,3))
- geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(J,4))
- geometry.setAttribute('skinWeight',new T.Float32BufferAttribute(W,4))
- geometry.setAttribute('pull',new T.Float32BufferAttribute(pull,3))
- geometry.setAttribute('yarn',new T.Float32BufferAttribute(gauge,4))
- return geometry
+ function attribute(a,items,n=count){
+   if(n*items>a.length)throw Error('Mane exceeded guide capacity')
+   return new T.BufferAttribute(a.subarray(0,n*items),items)
+ }
+ geometry.setIndex(attribute(I,1,indices))
+ geometry.setAttribute('position',attribute(P,3))
+ geometry.setAttribute('normal',attribute(N,3))
+ geometry.setAttribute('color',attribute(C,3))
+ geometry.setAttribute('skinIndex',attribute(J,4))
+ geometry.setAttribute('skinWeight',attribute(W,4))
+ geometry.setAttribute('pull',attribute(pull,2))
+ geometry.setAttribute('yarn',attribute(gauge,4))
+ const prince=new T.BufferGeometry()
+ prince.setIndex(geometry.index)
+ for(const [key,a] of Object.entries(geometry.attributes))
+   prince.setAttribute(key,key==='color'?attribute(silver,3):a)
+ return [geometry,prince]
 }
 export function hair(horse,white=false,gi){
  const {root,seed}=horse
  const mount=root.getObjectByName('WarhorseMesh')
  const guides=streamers(mount,seed,root)
- const key=seed+':'+Number(white)
- if(!skins.has(key))skins.set(key,comb(guides,seed,white))
- const strands=new T.SkinnedMesh(skins.get(key),horsehair(white,gi))
+ if(!skins.has(seed))skins.set(seed,comb(guides,seed))
+ const strands=new T.SkinnedMesh(skins.get(seed)[white?1:0],horsehair(white,gi))
  strands.name='Ashva • mane and tail'
  strands.userData.portraitPiece='horsehair'
  strands.castShadow=strands.receiveShadow=true

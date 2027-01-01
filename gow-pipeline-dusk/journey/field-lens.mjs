@@ -30,7 +30,10 @@ export function fieldLens(){
    if(left>-.421)reverse+=clamp((side-reverse)*decay(dt,9.43),-dt*rise,dt*rise)
    const turn=e.yaw+e.side*1.104*(1-2*reverse)
    const above=sin(PI*reverse)
-   const high=3.286+3.732*above
+   // Skim the spray on a clean escape. Keep the full crane height
+   // while crossing over the charge or waiting for the player to move.
+   const pass=steady?0:(1-above)*smooth(Math.abs(pos),.52,1.28)*(1-smooth(Math.abs(left),.09,.58))
+   const high=3.286+3.732*above-1.31*pass
    const wide=5.298+narrow-.841*above
    const {eye,target}=action
    const dx=eye.x-h.x,dz=eye.z-h.z
@@ -55,10 +58,11 @@ export function fieldLens(){
    action.subject.lerp(focus,w)
    action.iris=mix(action.iris,3.12,w)
    action.zone=mix(action.zone,3.4,w)
-   action.fov=mix(action.fov,51.7+narrow*12,w)
+   action.fov=mix(action.fov,51.7+narrow*12+2.45*pass,w)
+   action.roll+=e.side*.015*pass*w
    return action
  }
- function volley(s,action,h,forward){
+ function volley(s,action,h,forward,steady){
    const event=s.hazards[0]
    if(event?.kind==='rain')rain=event
    if(!rain)return action
@@ -69,6 +73,11 @@ export function fieldLens(){
    const w=smooth(s.time-rain.start,.014,.555)*(1-smooth(s.time-end,.011,.608))
    if(w<=0){if(s.time>end)rain=null;return action}
    action.eye.addScaledVector(forward,-.678*w)
+   const evade=!steady&&s.action?.id==='dodge'?s.action:null
+   const arc=evade?w*sin(PI*evade.progress)*sin(evade.yaw-s.cameraYaw):0
+   action.eye.x+=.36*forward.z*arc
+   action.eye.z-=.36*forward.x*arc
+   action.roll+=.017*arc
    action.eye.y+=1.319*w
    action.target.lerp(vec(rain.x,h.y+.225,rain.z),.345*w)
    action.subject.lerp(action.target,w)

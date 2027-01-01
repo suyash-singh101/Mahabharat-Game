@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {freezePalette} from '../akasha/pose-volume.mjs'
 
 // Once a fighter settles, keep the actual pose, helmet, broken shield
 // and weapon on the ground. The next file can reuse all three live rigs.
@@ -34,6 +35,10 @@ export function fallenFile(world){
     for(const [name,attribute] of Object.entries(g.attributes))local.setAttribute(name,attribute)
     local.morphAttributes=g.morphAttributes
     local.morphTargetsRelative=g.morphTargetsRelative
+    // A frozen face has its own draw range and weights, but the same
+    // morph atlas. Repacking that atlas on the first frame of the next
+    // encounter stalls the renderer once per fallen guard.
+    if(g.morphAttributes.position?.length)local.morphSource=g.morphSource??g
     local.setIndex(coarse?level.index:g.index)
     local.setDrawRange(coarse?from:start,coarse?to-from:count)
     if(g.boundingSphere)local.boundingSphere=g.boundingSphere.clone()
@@ -69,10 +74,7 @@ export function fallenFile(world){
       mesh.matrix.decompose(mesh.position,mesh.quaternion,mesh.scale)
       if(o.isSkinnedMesh){
         if(!bones.has(o.skeleton)){
-          const pose=o.skeleton.clone()
-          pose.update()
-          pose.update=()=>{}
-          bones.set(o.skeleton,pose)
+          bones.set(o.skeleton,freezePalette(o.skeleton))
         }
         mesh.bindMode=o.bindMode
         mesh.bind(bones.get(o.skeleton),o.bindMatrix)
@@ -82,21 +84,28 @@ export function fallenFile(world){
       root.add(mesh)
     })
     fixed.add(root)
-    entries.push({source:p,bones,root,cloth,bounds})
+    entries.push({source:p,bones,root,cloth,bounds,outside:null})
   }
   function update(s){
     if(!entries.length)return
-    // Retire older bodies only outside the view. Do not disappear in
-    // the middle of a turn, or show both the final live and saved pose.
+    // A fallen guard can still be rendered by his live rig. Once the
+    // replacement enters, retire the copy after a sustained camera turn.
+    // The Ultra water camera can see beyond the main view, so keep the
+    // previous retention policy while it is active.
     frustum.setFromProjectionMatrix(project.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+    const mirror=world.toggles?.mirror
     for(let i=0;i<entries.length;i++){
       const item=entries[i]
       const live=s.men.includes(item.source)
       const near=frustum.intersectsSphere(item.bounds)
-      if(!live&&!near&&entries.length>6&&i<entries.length-4){
-        release(item);i--;continue
+      if(live||near||s.mounted)item.outside=null
+      else{
+        item.outside??=s.time
+        if((!mirror&&s.time-item.outside>.8)||(entries.length>6&&i<entries.length-4)){
+          release(item);i--;continue
+        }
       }
-      item.root.visible=!s.mounted&&!live
+      item.root.visible=!s.mounted&&!live&&(near||mirror===true)
     }
     if(entries.length>10){
       const old=entries.find(item=>!s.men.includes(item.source))

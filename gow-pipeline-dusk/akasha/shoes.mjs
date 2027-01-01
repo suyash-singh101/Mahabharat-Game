@@ -220,6 +220,9 @@ export function shoes(model,guard=-1){
    rig=new T.Skeleton(ids.map(i=>rig.bones[i]),ids.map(i=>rig.boneInverses[i].clone()))
  }
  const skin=new Forge({skeleton:rig})
+ // Capture just the joint map. The material callbacks live for the
+ // whole fight and otherwise keep all the shoe construction arrays.
+ const joints=skin.joints
  const g=boots.geometry,{position:p}=g.attributes
  // Keep every surface of the wrapped calf down to the inside of the shoe.
  const trim=troop?.143:.126
@@ -231,7 +234,7 @@ export function shoes(model,guard=-1){
  }
  if(uncut){g.setIndex(tri);g.userData.fittedSoles=true}
  for(const [side,sign] of [['Left',-1],['Right',1]]){
-  const joint=suffix=>skin.joints.get('JO'+side+suffix+'1')
+   const joint=suffix=>joints.get('JO'+side+suffix+'1')
   const toe=joint('Toe'),foot=joint('Ankle'),leg=joint('LowerLeg')
   const inv=rig.boneInverses[toe],bind=inv.clone().invert()
   const h0=bind.elements[13]*1000

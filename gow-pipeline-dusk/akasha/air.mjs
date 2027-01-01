@@ -103,7 +103,7 @@ export function airScan(pass,layout,options,thickness,dims){
     renderer.render(triangle,screenCamera)
   }
  }
- return {integrate,texture:air.texture,rayScale:uniforms.uRayScale.value,dispose(){
+ return {integrate,materials:steps.map(step=>step.material),texture:air.texture,rayScale:uniforms.uRayScale.value,dispose(){
   for(const {rt,material} of steps){material.dispose();rt.dispose()}
  }}
 }

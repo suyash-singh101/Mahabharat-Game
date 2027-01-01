@@ -12,7 +12,7 @@ function positions(o,f){
    f(m[j+12],m[j+14],m[j+5],m[j+8],m[j+10],j,m,i)
  }
 }
-export function settle(host,soil,road,angle,pitch,r0){
+export function* settle(host,soil,road,angle,pitch,r0){
  const grid=new Map(),men=[],posts=[],bulls=[]
  // At most one surrounding cell on each side. The widest pair is
  // the elephant's shoulder plus a man in his outer clothes.
@@ -52,8 +52,8 @@ export function settle(host,soil,road,angle,pitch,r0){
    o.userData.plant?.()
    positions(o,elephant)
  }
- for(const sign of [-1,1]){
-   const first=flank(1,sign)
+ for(const sign of [-1,1])for(const band of [0,1]){
+   const first=flank(band,sign)
    for(const {x,z,yaw} of first.elephants)elephant(x,z,1,sin(yaw),cos(yaw))
    for(const {x,z} of first.wall)mark(x,z,.544)
    for(const {x,z} of first.standards)mark(x,z,.282)
@@ -67,6 +67,7 @@ export function settle(host,soil,road,angle,pitch,r0){
      if(room(x,z,r))mark(x,z,r)
      else moved.push({x,z,r,j,m})
    })
+   yield
  }
  const steps=[]
  for(let l=0;l<8192;l++){
@@ -112,7 +113,10 @@ export function settle(host,soil,road,angle,pitch,r0){
     log.unresolved++
  }
  moved.sort((a,b)=>b.r-a.r)
- for(const man of moved)seat(man)
+ for(let i=0;i<moved.length;i++){
+   seat(moved[i])
+   if((i&31)===31)yield
+ }
  for(const o of men){
    const bank=o.geometry.attributes.aBank
    if(bank){
@@ -127,6 +131,7 @@ export function settle(host,soil,road,angle,pitch,r0){
    }
    o.instanceMatrix.needsUpdate=true
    o.computeBoundingSphere()
+   yield
  }
  return log
 }

@@ -4,11 +4,36 @@
 import {positions} from '../filament-data.mjs'
 import {clamp,ease,bell} from '../math.mjs'
 const {abs,min,max}=Math
+// Every lash root samples the same static lid chart. Index the first
+// vertex by side and horizontal reach, preserving the authored triangle
+// order for roots exactly on a shared edge.
+const charts=new WeakMap()
+const cell=x=>Math.floor(x*.5)
+function candidates(rows,I,x,s){
+ let sides=charts.get(I)
+ if(!sides){
+   sides=new Map()
+   for(let i=0;i<I.length;i+=3){
+     const a=rows[I[i]/3]
+     let strip=sides.get(a.s)
+     if(!strip){strip=new Map();sides.set(a.s,strip)}
+     const end=cell(a.x+3.8)
+     for(let j=cell(a.x-3.8);j<=end;j++){
+       let list=strip.get(j)
+       if(!list){list=[];strip.set(j,list)}
+       list.push(i)
+     }
+   }
+   charts.set(I,sides)
+ }
+ return sides.get(s)?.get(cell(x))??[]
+}
 export function locate(rows,I,x,d,s,top=true){
  // The chart has no seam at the supratarsal crease.
  let answer,score=-1e9
- for(let i=0;i<I.length;i+=3){
-   const a=rows[I[i]/3]
+ const possible=candidates(rows,I,x,s)
+ for(let j=0;j<possible.length;j++){
+   const i=possible[j],a=rows[I[i]/3]
    const ad=top?a.arc:a.radial
    if(a.s!==s||abs(a.x-x)>3.8||(top?a.b<=0:a.b>=-.067)||abs(ad-d)>3.1)continue
    const b=rows[I[i+1]/3],c=rows[I[i+2]/3]

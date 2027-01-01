@@ -16,6 +16,7 @@ export const flower=svg(
 export const point=svg('<path d="M-20 0H6M-7 -3 1 0 -7 3 M2 0 9 -5 22 0 9 5Z" stroke-width="1.3"/><path d="M22 0 9 -2 11 0 9 2Z" fill="currentColor"/>','point')
 export const knot=svg('<path d="M0 -15 8 0 0 15 -8 0ZM0 -6 2 0 0 6 -2 0Z M-16 0H-8 M8 0H16"/><path d="M-9 0 -4 3 -4 -3Z M9 0 4 3 4 -3Z" fill="currentColor"/>','knot')
 const kit={
+  spear:'<path d="M-15 17 9 -9M3 -10 18 -19 11 -5 6 -5Z" stroke-width="2.4"/><path d="M0 -5 6 1M-3 -2 3 4" stroke-width="1.7"/>',
   bow:'<path stroke-width="2.2" d="M-16 -15 Q-13 -14 -7 -15 C0 -17 1 -13 6 -9 L10 -5 C14 0 17 0 15 8 Q14 13 16 16"/><path d="M-15 -14 -5 5 15 16 M-15 15 14 -14 M-11 11 -17 11 -20 14 -15 15 -14 20 -11 17Z M10 -15 18 -18 15 -10 13 -13Z" stroke-width="1.5"/><path stroke-width="2.8" d="M-3 3 4 -4"/>',
   sword:'<circle cx="-6" cy="-2" r="11" stroke-width="2"/><circle cx="-6" cy="-2" r="8.5"/><circle cx="-6" cy="-2" r="2" fill="currentColor"/><path d="M-7 8Q6 0 16 -19Q17 -4 -3 11Z" fill="currentColor"/><path d="M-10 5 0 14M-5 9 -12 16M-15 14 -10 19" stroke-width="2.4"/>',
   wheel:'<circle r="17" stroke-width="2.3"/><circle r="14.47"/><circle r="4.16" stroke-width="1.8"/><circle r="1.6"/>'+rotate(12,'<path d="M0 4 V14" stroke-width="1.54"/>'),

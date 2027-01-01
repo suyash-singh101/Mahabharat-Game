@@ -18,7 +18,7 @@ export function closePass(ctx){
   r.attack=p
   s.challenge={start:t,r,attack:p,guardAt:t+point,drawAt:t+nock,age:0,lane:s.lane,speed:s.speed,
     offset:r.offset,ahead:r.ahead,lead:s.aim,draw:0,brace:s.ward,initial:s.action}
-  s.action=null;s.rider=r;s.danger=null;s.message=null;s.braceShot=null
+  s.locked=false;s.action=null;s.rider=r;s.danger=null;s.message=null;s.braceShot=null
   s.targetUntil=t+6;s.counter=0;s.early=null;s.taken={};s.beatIndex=0
   consume()
   emit('warning',{i:1,kind:p.kind,red:false})
@@ -104,7 +104,7 @@ export function exchange(ctx,dt,loose,hits){
   }
   if(!q.pull&&now>=q.drawAt){
     q.pull=true
-    openBeat({key:'heavy',effect:'broadhead',duration:3.17,hold:fullDraw,release:true,label:'Draw the broadhead'})
+    openBeat({key:'light',effect:'broadhead',duration:3.17,hold:fullDraw,release:true,label:'Draw the broadhead'})
     emit('draw',{heavy:true})
   }
   advanceBeat()

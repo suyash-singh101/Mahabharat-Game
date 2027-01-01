@@ -1,8 +1,10 @@
 import {Euler,Quaternion,Vector3} from 'three'
 import {clamp,ease,mix} from './math.mjs'
-import {bindFields} from './fields.mjs'
+import {bindFields,portraitPages} from './fields.mjs'
 import {follow,readPose} from './tissue.mjs'
-import {tarsus} from './volume/lids.mjs'
+import {buildSteps,finishSteps} from '../../../akasha/loading.mjs'
+import {queueStress} from './volume/upload.mjs'
+import {fitLids} from './volume/lids.mjs'
 import {dental} from './volume/dental.mjs'
 import {labialContact} from './volume/lips.mjs'
 import {malar} from './volume/malar.mjs'
@@ -120,14 +122,23 @@ function solve(p){
  }
  return values
 }
-export function bindPortrait(actor){
+export const bindPortrait=actor=>finishSteps(buildPortrait(actor))
+export const preparePortrait=actor=>buildSteps(buildPortrait(actor))
+function* buildPortrait(actor){
  const {face,parts,eyes}=actor
  const start=performance.now()
- const offsets=[face,...parts.filter(o=>o!==face&&o.userData.portraitPiece!=='eyebrows')].map(o=>bindFields(o,actor.id)).filter(Boolean)
+ const {include,readAhead}=portraitPages()
+ const offsets=[face,...parts.filter(o=>o!==face&&o.userData.portraitPiece!=='eyebrows')].map(o=>bindFields(o,actor.id,null,include)).filter(Boolean)
  const groom=parts.filter(o=>o.userData.portraitPiece==='eyebrows').map(o=>bindBrows(o,face)).filter(Boolean)
  let solver,simulated=false
- const contact=labialContact(face),lids=tarsus(actor),molars=dental(actor)
- const cheek=actor.kind==='hero'?malar(face):null
+ yield
+ const contact=labialContact(face)
+ yield
+ const lids=yield* fitLids(actor,include)
+ yield
+ const molars=dental(actor)
+ yield
+ const cheek=actor.kind==='hero'?malar(face,include):null
  const display=surface(actor)
  const slots=channels(parts)
  const saved=eyes.map(o=>o.quaternion.clone())
@@ -154,6 +165,9 @@ export function bindPortrait(actor){
        for(const m of groom)m.restore()
        simulated=false
      }
+     // Keep the hero's muscle state continuous across camera turns. The
+     // hidden surface needs neither the dense offsets nor any GPU writes.
+     if(options.trackHidden&&actor.kind==='hero')solver?.track?.(p,s,options)
      display.pose(p,rendering)
      return p
    }
@@ -171,6 +185,7 @@ export function bindPortrait(actor){
      cheek(p,options.cheek)
      p.softJaw=options.cheek?.light!==false
    }
+   queueStress(face)
    simulated=!!level||fitLids
    for(const m of groom)m.pose(p)
    display.pose(p,rendering)
@@ -195,6 +210,17 @@ export function bindPortrait(actor){
    return legacy
  }
  function dispose(){restore();for(const m of [...offsets,...groom])m.dispose();display.dispose();solver=null}
- return {pose,deform,sync,get solver(){return solver},display,recover,restore,dispose,slots:slots.count,bindMs:performance.now()-start,
+ // Split construction of the dense close-up data from the first
+ // deformation. Preparing a field does not switch the visible geometry.
+ async function prepareDetails(options,yieldTask){
+   await cheek?.prepare()
+   for(const m of offsets)if(m.prepare){
+     await yieldTask()
+     m.prepare()
+   }
+   await yieldTask()
+   solver??=mountVolume(actor,'live',options,include)
+ }
+ return {pose,deform,sync,prepareDetails,get solver(){return solver},display,recover,restore,dispose,readAhead,slots:slots.count,bindMs:performance.now()-start,
    actions:[...new Set(offsets.flatMap(m=>m.keys))]}
 }

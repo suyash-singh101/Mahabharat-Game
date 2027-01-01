@@ -6,6 +6,23 @@ const {abs,max,sqrt}=Math
 const {clamp}=T.MathUtils
 const V=(...p)=>new T.Vector3(...p),Q=()=>new T.Quaternion()
 
+// The carved hull and wheels replace every primitive of both original
+// carts. Recreate just their shared rig, with the original float32 pivot
+// positions. Keep separate carriers for rolling, breaking and lifting.
+export function chariotFrame(){
+ const root=new T.Group(),frame=new T.Object3D(),hull=new T.Group()
+ root.name='Scene';frame.name='ChariotRoot';hull.name='Hull'
+ const wheels=['Wheel_L','Wheel_R'].map((name,i)=>{
+   const wheel=new T.Group()
+   wheel.name=name
+   wheel.position.set(Math.fround(i?.907:-.907),Math.fround(.745),0)
+   return wheel
+ })
+ root.add(frame)
+ frame.add(hull,...wheels)
+ return {root,wheels}
+}
+
 export function rolling(vehicle){
  const wheels=[0,1].map(i=>{
    const wheel=vehicle.root.getObjectByName(i?'Wheel_R':'Wheel_L')

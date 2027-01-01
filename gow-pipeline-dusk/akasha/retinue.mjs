@@ -1,3 +1,6 @@
+import {gameBytes,volumeSource} from '../delivery/client.mjs'
+import {formationStorage} from '../delivery/formations.mjs'
+import {yieldTask} from './loading.mjs'
 // One matrix palette per outfit, with linear interpolation in time on
 // the GPU. Every draw uses the same skinning for opaque, depth and mirror
 // passes. Columns are three transposed affine rows. Each row of the atlas
@@ -12,12 +15,14 @@ import {broadhead,arrowFinish} from './shara.mjs'
 
 const types={Uint16Array,Float32Array,Uint32Array,Int16Array,Uint8Array}
 const v=(...a)=>new T.Vector3(...a)
-export async function retinueSource(name='Retinue'){
+export async function retinueSource(name='Retinue',formations){
  const url='/gow-pipeline-dusk/assets/Akasha/'+name+'.bin'
- const res=await fetch(T.DefaultLoadingManager.resolveURL(url))
- if(!res.ok)throw Error('Missing motion library '+res.status)
- const data=await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
- return decodeRetinue(data)
+ const path=T.DefaultLoadingManager.resolveURL(url)
+ if(!formations)return decodeRetinue(await gameBytes(path,true))
+ const read=await volumeSource(path)
+ const entries=decodeRetinue(await read())
+ formations.push(formationStorage(entries,read))
+ return entries
 }
 export function decodeRetinue(data){
  const offset=new DataView(data).getUint32(0,true)
@@ -47,11 +52,20 @@ export function decodeRetinue(data){
      g.userData.print=maps
      g.setAttribute('aPage',attr('uv',2,true))
    }else{
-   g.setAttribute('aDye',attr('color',4,true))
-   g.setAttribute('aAlloy',attr('paint',4,true))
-   const half=(name,size)=>new T.BufferAttribute(Float32Array.from(buffer(row[name]),T.DataUtils.fromHalfFloat),size)
-   g.setAttribute('aRest',half('rest',3))
-   g.setAttribute('aPattern',half('local',4))
+     g.setAttribute('aDye',attr('color',4,true))
+     g.setAttribute('aAlloy',attr('paint',4,true))
+     // The file stores IEEE half floats as raw bits. Reinterpret those
+     // bytes for WebGL without walking millions of elements on startup.
+     function half(name,size){
+       const bits=buffer(row[name])
+       if(typeof Float16Array!=='undefined')
+         return new T.BufferAttribute(new Float16Array(bits.buffer,bits.byteOffset,bits.length),size)
+       const values=new Float32Array(bits.length)
+       for(let i=0;i<bits.length;i++)values[i]=T.DataUtils.fromHalfFloat(bits[i])
+       return new T.BufferAttribute(values,size)
+     }
+     g.setAttribute('aRest',half('rest',3))
+     g.setAttribute('aPattern',half('local',4))
    }
    g.setIndex(attr('tris',1))
    g.computeBoundingSphere()
@@ -230,10 +244,10 @@ export function retinue(library,resources,hammer,plant,elephants=null){
   resources.textures.add(e.poses)
   const standard=bind(new T.MeshStandardMaterial({name:'Hastinapura • line',side:T.DoubleSide}),e,time,false,hammer)
   const depth=bind(new T.MeshDepthMaterial(),e,time,true)
-  return {e,standard,depth}
+  return {e,standard,depth,field:{}}
  })
- function dress({fresh,formation,soil,index,depth},lines,table){
-  for(const [id,{e,standard,depth:shadow}] of tables.entries())for(let flank=0;flank<2;flank++){
+ async function dress({fresh,formation,soil,index,depth},lines,table){
+  for(const [id,{e,standard,depth:shadow,field}] of tables.entries())for(let flank=0;flank<2;flank++){
    const list=lines.filter(a=>a.flank===flank&&uniformFor(a)===id)
    if(!list.length)continue
    const geo=new T.BufferGeometry(),parts=e.geometry[index]
@@ -256,12 +270,21 @@ export function retinue(library,resources,hammer,plant,elephants=null){
      return {x,y,z,size,yaw}
    })
    geo.setAttribute('aCompany',new T.InstancedBufferAttribute(Float32Array.from(meta),4))
+   await yieldTask()
    geo.setAttribute('aBank',new T.InstancedBufferAttribute(footholds(geo,copies,depth,soil,plant),3))
    formation(fresh,'Kuru file • '+id+' / '+flank,geo,standard,copies,index===0)
    const draw=fresh.children.at(-1)
    draw.receiveShadow=true
    draw.customDepthMaterial=shadow
    draw.userData.regiment=e.poses
+   // The second bank has five physical rows. Keep the entire nearest
+   // bank and all bowmen, so each visible arrow still has a shooter.
+   if(index===1&&!e.launch){
+     const arena=[]
+     for(let i=0;i<list.length;i++)if(list[i].row<2)arena.push(i)
+     draw.userData.arenaRows=arena
+   }
+   draw.userData.fieldDetail=field
    draw.userData.envelope=e.launch?.85:1.47
    if(index===0&&e.geometry[1])draw.userData.lowDetail={geometry:e.geometry[1],distance:10.5}
    draw.boundingSphere.radius+=1.65

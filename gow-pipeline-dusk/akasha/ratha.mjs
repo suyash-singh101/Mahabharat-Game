@@ -1,3 +1,5 @@
+import {gameModel} from '../delivery/client.mjs'
+import {yieldTask} from './loading.mjs'
 // Reunite the local carved Kaurava cart, the bay pair, the driver and an
 // archer from the shield line. Their swept track is outside the live duel.
 import * as T from 'three'
@@ -6,10 +8,11 @@ import {dressWheels} from './chakra.mjs'
 import {dressCar} from './rathakara.mjs'
 import {drawbar} from './yuga.mjs'
 import {warhorse} from './ashva.mjs'
-import {loadUltraHumanoid,loadUltraChariot} from '../../charge-ultra/ultra-assets.js'
+import {clone} from 'three/addons/utils/SkeletonUtils.js'
+import {loadUltraHumanoid,loadLinearTex} from '../../charge-ultra/ultra-assets.js'
 import {soldier} from '../combat.mjs'
 import {equipDriver,loadHand,grasp} from './charioteer.mjs'
-import {rolling,onDeck} from './axle.mjs'
+import {chariotFrame,rolling,onDeck} from './axle.mjs'
 import {matchTeam} from './patina.mjs'
 import {hair} from './mane.mjs'
 import {team} from './hoof-road.mjs'
@@ -94,31 +97,66 @@ function colour(cart){
  for(const o of [staff,finial,flag]){o.castShadow=o.receiveShadow=true;cart.add(o)}
 }
 
-export async function ratha(parent,soil,gi,role='road'){
+// Clone the driver and share the texture data across all three teams.
+export function roadSources(){
+ const files=new Map(),maps=new Map(),loader=new GLTFLoader()
+ function linear(url){
+   if(!maps.has(url))maps.set(url,loadLinearTex(url))
+   return maps.get(url)
+ }
+ async function loadAsync(url){
+   if(!files.has(url))files.set(url,gameModel(loader,url))
+   const template=await files.get(url)
+   await yieldTask()
+   const scene=clone(template.scene)
+   // Fitting sleeves and injecting light into the materials mutate their
+   // inputs. Only share immutable image data and the original animations.
+   const copies=new Map()
+   function duplicate(m){
+     if(!copies.has(m))copies.set(m,m.clone())
+     return copies.get(m)
+   }
+   scene.traverse(o=>{
+     if(!o.isMesh)return
+     o.geometry=o.geometry.clone()
+     o.material=Array.isArray(o.material)?o.material.map(duplicate):duplicate(o.material)
+   })
+   return {scene,animations:template.animations}
+ }
+ return {loader:{loadAsync},linear,clear(){files.clear();maps.clear()}}
+}
+
+// Standalone fights have one team and no shared campaign pool. They
+// must still read the packed driver through the local media loader.
+export async function ratha(parent,soil,gi,role='road',sources=roadSources()){
  const prince=role==='prince'
  const cart=new T.Group()
  cart.name='Ratha • the chariot road'
  parent.add(cart)
  const loader=new GLTFLoader()
- const [hands,vehicle,driver,archer,...horses]=await Promise.all([
+ const [hands,driver,archer,...horses]=await Promise.all([
   loadHand(),
-  loadUltraChariot(plate(prince?'chariot_pandava':'chariot_kaurava'),gi,!prince),
   loadUltraHumanoid(null,gi,{
+   loader:sources.loader,linear:sources.linear,
    glbUrl:plate('sumitra_ultra'),name:'Charioteer',
    bodyOrmUrl:src+'sumitra_body_orm.png',bodyBumpUrl:src+'sumitra_body_bump.png'
   }),
   prince?null:soldier(role==='reserve'?'Archer-B':'Archer-A',cart,loader,-1,role==='road'),
   ...[0,1].map(i=>warhorse(i,prince,gi))
  ])
+ await yieldTask()
+ const vehicle=chariotFrame()
  dressCar(vehicle,prince,gi)
  dressWheels(vehicle,gi)
+ await yieldTask()
  equipDriver(driver.root,hands)
  const hold=grasp(driver.root)
  const roll=rolling(vehicle),brace=onDeck(driver.root,true)
  const stand=archer&&onDeck(archer.group)
  cart.add(vehicle.root)
  vehicle.root.add(driver.root)
- for(const h of horses)h.groom=hair(h,prince,gi)
+ for(const h of horses){await yieldTask();h.groom=hair(h,prince,gi)}
+ await yieldTask()
  const advance=team(cart,horses,soil,roll,1/radius)
  const bar=drawbar(cart,vehicle.root,horses,gi)
  const strings=reins(cart,{guard:driver.root.getObjectByName('ReinL'),weapon:driver.root.getObjectByName('ReinR')},horses)
@@ -128,7 +166,8 @@ export async function ratha(parent,soil,gi,role='road'){
   archer.group.rotation.y=1.94
   colour(cart)
  }
- if(role!=='road')parent.userData.attachDriver?.(driver,role)
+ await yieldTask()
+ if(role!=='road')await parent.userData.attachDriver?.(driver,role)
  matchTeam(parent,cart)
  function drive(t,travel,cx,cz,yaw,lean=0,crash=0,curvature=0,duck=0){
   advance(t,travel,cx,cz,yaw,lean,crash,curvature)

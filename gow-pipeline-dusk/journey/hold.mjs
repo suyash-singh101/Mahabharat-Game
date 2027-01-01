@@ -7,6 +7,20 @@ import {performanceBank} from '../native-rig/poses.mjs'
 export const turn=(x=0,y=0,z=0)=>quat().setFromEuler(new T.Euler(x,y,z,'YXZ'))
 export const UP=vec(0,1,0),FORWARD=vec(0,0,1),RIGHT=vec(-1,0,0)
 export const rotate=(a,q)=>a.clone().applyQuaternion(q)
+
+// Move the twist about the long axis of the wrist into the forearm.
+// Both rigs put the wrist on the lower arm's local Y axis. Counter-rotate
+// the hand by the same amount to keep the fingers fixed on the handle.
+export function rollForearms(body,weight){
+ if(!weight)return
+ for(const {b,c} of [body.right,body.left]){
+   const {y,w}=c.quaternion
+   const twist=quat().set(0,y,0,w).normalize()
+   if(weight<1)twist.slerp(quat(),1-weight)
+   b.quaternion.multiply(twist)
+   c.quaternion.premultiply(twist.invert())
+ }
+}
 export function playerBody(actor){
  const nodes=new Map()
  actor.model.traverse(o=>nodes.set(o.name,o))
@@ -117,11 +131,11 @@ export function handles(body,soldier=false){
      }
    }
  }
- function open(side,amount,draw=false){
+ function open(side,amount,draw=false,thumb=amount){
    for(const f of fingers){
      if(f.side!==side)continue
      const w=draw?(f.index?1.19:f.thumb?.754:.352):1
-     f.node.quaternion.slerp(f.open,Math.min(1,amount*w))
+     f.node.quaternion.slerp(f.open,Math.min(1,(f.thumb?thumb:amount)*w))
    }
  }
  return {place,pair,grip,arms,body,open,settle,clear,take:performanceBank(body,journeyMotion)}

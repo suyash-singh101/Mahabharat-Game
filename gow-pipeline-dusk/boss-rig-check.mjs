@@ -55,6 +55,7 @@ assert.equal(swordNode.parent,N('JORightWrist1'))
 assert.equal(shieldNode.parent,N('JOLeftWrist1'))
 // Independent checks use the final rendered matrices, the actual steel and
 // lotus triangles and the source rotations, including subframe contacts.
+import {ryseHero} from './native-rig/ryse-motion.mjs'
 const witnesses=new Map()
 function witness(id,side){
   const key=id+side
@@ -62,6 +63,15 @@ function witness(id,side){
   const wrist=N('JO'+side+'Wrist1')
   const source=gl.animations.find(c=>c.userData.id===id)
   let track=source?.tracks.find(t=>t.name===wrist.name+'.quaternion')
+  if(!track&&id.startsWith('sword-')){
+    const row=ryseHero[id.slice(6)],frames=row.end-row.first+1
+    const index=row.keys.indexOf(wrist.name)
+    assert(index>=0)
+    const bytes=Buffer.from(row.q,'base64')
+    const raw=new Int16Array(bytes.buffer,bytes.byteOffset,bytes.length/2)
+    const values=Float32Array.from(raw.subarray(index*frames*4,(index+1)*frames*4),v=>v/32767)
+    track=new T.QuaternionKeyframeTrack(wrist.name+'.quaternion',Float32Array.from({length:frames},(_,i)=>(row.first+i)/30),values)
+  }
   if(!track){
     const row=bank[id],frames=row.end-row.start+1
     const index=row.q.ids.indexOf(byId.indexOf(wrist))
@@ -199,14 +209,15 @@ for(const index of [0,1,2])for(const policy of ['light','heavy','pressure','vari
          const h=boss.status().lastHit
          let target=f.node('Chest').localToWorld(v(0,.092,.148))
          if(a.stroke.motion==='low')target.y-=.42
-         if(s.boss.archer&&a.id==='ram')target=f.node('Chest').localToWorld(v(0,.09,.205))
-         else if(e.blocked||a.id==='ram'){
+         const ram=a.stroke.motion==='ram'
+         if(s.boss.archer&&ram)target=f.node('Chest').localToWorld(v(0,.09,.205))
+         else if(e.blocked||ram){
            target=position(f.node('ShieldBoss'))
            target.addScaledVector(target.clone().sub(position(f.node('HandL'))),21/159)
          }
          assert.equal(h?.id,e.id)
-         assert.equal(boss.status().pose.id,swings[e.id][0])
-         const prop=e.id==='ram'?shieldNode:swordNode
+         assert.equal(boss.status().pose.id,a.form?(a.form.shield?'0054':'sword-'+a.form.clip):swings[e.id][0])
+         const prop=ram?shieldNode:swordNode
          const {id,frame}=boss.status().pose
          for(const side of ['Left','Right'])assert(witness(id,side)(frame)<.0001,'Native wrist changed on '+e.id)
          check('surface',prop===shieldNode?onDhal(target):onSteel(target),.1,info)

@@ -1,8 +1,10 @@
-// A file:// build of the same game. The browser reads local classic scripts
-// in order and serves the GLBs, plates, sound and lighting from object URLs.
-// No localhost server, service worker, external origin or security flag.
+// The local document archive serves the same GLBs, plates, sound and lighting
+// as the static site, without a server or special browser permissions.
+import {portableMedia} from '../portable-media.mjs'
+import {morphCache} from '../akasha/morph-cache.mjs'
+import {surfaceTiles,surfaceChannels} from '../akasha/field-maps.mjs'
 import {build} from 'vite'
-import {readFileSync,writeFileSync,mkdirSync,readdirSync,copyFileSync,rmSync} from 'node:fs'
+import {readFileSync,writeFileSync,mkdirSync,readdirSync,copyFileSync} from 'node:fs'
 import {resolve,extname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
@@ -41,7 +43,6 @@ const inline=url=>'data:'+type(url)+';base64,'+media(url).toString('base64')
 const entry=resolve(folder+'main.js')
 const virtual=resolve(folder+'local-assets.mjs')
 const direct=new Map([
-  [resolve('gow-pipeline-dusk/gi-bridge.js'),['await fetch(url)','await fetch(window.journeyAsset(url))']],
   [resolve(folder+'sound.mjs'),['await fetch(file)','await fetch(window.journeyAsset(file))']],
   [resolve(folder+'films.mjs'),['sharedAudio.src=src','sharedAudio.src=window.journeyAsset(src)']],
 ])
@@ -49,7 +50,7 @@ const result=await build({
   configFile:false,root:process.cwd(),publicDir:false,logLevel:'warn',
   // The portable classic script has no module URL for Three's texture loader.
   define:{'import.meta.url':'document.baseURI'},
-  plugins:[{
+  plugins:[morphCache(),{
     name:'journey-file',enforce:'pre',
     resolveId(id){if(id==='journey:media')return virtual},
     load(id){
@@ -70,9 +71,6 @@ const output=(Array.isArray(result)?result[0]:result).output
 const chunks=output.filter(c=>c.type==='chunk')
 assert.equal(chunks.length,1,'The portable player must be one classic script')
 mkdirSync(local,{recursive:true})
-for(const name of readdirSync(local)){
-  if(/^field-\d+\.js$/.test(name))rmSync(resolve(local,name),{force:true})
-}
 copyFileSync('public/journey/Cinzel-license.txt',resolve(local,'Cinzel-license.txt'))
 copyFileSync('gow-pipeline-dusk/rendering-credits.md',resolve(local,'Rendering-credits.md'))
 write('battle.js',chunks[0].code)
@@ -82,47 +80,21 @@ const storyMedia=readdirSync(storyDir)
   .sort()
   .map(file=>'/story-media/'+file)
 const files=[...new Set([
-  ...Object.values(battleMedia).flat(),...chariotMedia,...Object.values(atlas),
-  '/charge-ultra/models/chariot_pandava.glb',
+  ...Object.entries(battleMedia).filter(([id])=>id!=='Abhimanyu').flatMap(([,urls])=>urls),...chariotMedia,...Object.values(atlas),
   ...['env_bounce.f32','env_direct.f32','chariot_lm.f32','probes_sh.bin'].map(p=>'/charge-ultra/gi/'+p),
-  ...['earth','bronze','cloth','wood','shield','horse'].flatMap(name=>
-    ['albedo','height','normal','orm'].map(k=>'/charge-ultra/tex/'+name+'_'+k+'.ktx2')),
-  ...['bump','orm'].map(k=>'/charge-ultra/models/abhimanyu_body_'+k+'.ktx2'),
+  ...Object.keys(surfaceTiles).flatMap(name=>
+    surfaceChannels.map(k=>'/charge-ultra/tex/'+name+'_'+k+'.ktx2')),
   ...storyMedia,
   ...Object.keys(faceFiles),
 ])]
 
-// Cap each script at ~8 MiB of raw bytes (~10.7 MiB base64) and load them
-// in 4-chunk pipelined batches, removing each script tag right after decode
-// so V8 collects temporary base64 strings incrementally instead of peaking near OOM.
-const chunkFiles=[],limit=8*1024*1024
-let group='',size=0,bytes=0
-function flush(){
-  if(!size)return
-  const name='field-'+String(chunkFiles.length+1).padStart(3,'0')+'.js'
-  write(name,group)
-  chunkFiles.push(name)
-  group='';size=0
-}
-for(const url of files){
-  const data=media(url)
-  bytes+=data.length
-  for(let start=0;start<data.length;){
-    const end=Math.min(data.length,start+limit-size)
-    group+='fieldPart("'+data.toString('base64',start,end)+'"'
-    if(end===data.length)group+=','+JSON.stringify(url)+',"'+type(url)+'"'
-    group+=');\n'
-    size+=end-start;start=end
-    if(size>=limit)flush()
-  }
-}
-flush()
+const {files:chunkFiles,total:bytes,reader}=portableMedia(local,'field',files,media,type)
 const bootLoader=`<script>
 ;(function(){
   const files=${JSON.stringify(chunkFiles)};
   const totalAssets=${files.length};
   const totalBytes=${bytes};
-  const assets=new Map(),parts=[];
+  const assets=new Map();
   const archive=window.journeyArchive={
     totalChunks:files.length,loadedChunks:0,
     totalAssets,registeredAssets:0,
@@ -137,22 +109,7 @@ const bootLoader=`<script>
     const frac=totalBytes?Math.min(1,archive.loadedBytes/totalBytes):1;
     if(bar)bar.value=Math.max(.005,.04*frac);
   }
-  function decode(b64){
-    if(Uint8Array.fromBase64)return Uint8Array.fromBase64(b64);
-    const bin=atob(b64),out=new Uint8Array(bin.length);
-    for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);
-    return out;
-  }
-  window.fieldPart=function(encoded,path,type){
-    if(archive.failed)return;
-    const chunk=decode(encoded);
-    parts.push(chunk);
-    archive.loadedBytes+=chunk.byteLength;
-    if(!path)return;
-    assets.set(path,URL.createObjectURL(new Blob(parts,{type})));
-    parts.length=0;
-    archive.registeredAssets++;
-  };
+  const loadMedia=(${reader})(files,archive,assets);
   window.journeyAsset=function(path){
     if(/^(?:data|blob):/.test(path))return path;
     const key=new URL(path,'file:///').pathname;
@@ -188,38 +145,15 @@ const bootLoader=`<script>
       retryBtn.onclick=retry||(()=>location.reload());
     }
   }
-  async function runFrom(index,committedBytes){
+  async function run(){
     archive.failed=null;
-    parts.length=0;
-    archive.loadedBytes=committedBytes;
     if(bar)bar.hidden=false;
     if(retryBtn)retryBtn.hidden=true;
-    let safeStart=index,safeBytes=committedBytes;
-    const batchSize=4;
-    paint('Registering local archive · 0 / '+totalAssets);
+    const progress=()=>paint('Registering local archive · '+archive.registeredAssets+' / '+totalAssets);
+    progress();
     await yieldFrame();
-    for(let i=index;i<files.length;i+=batchSize){
-      const end=Math.min(files.length,i+batchSize);
-      const batchStart=safeStart,batchBytes=safeBytes;
-      const jobs=[];
-      for(let j=i;j<end;j++){
-        const src=files[j];
-        jobs.push(loadScript(src).then(()=>{
-          if(archive.failed)return;
-          archive.loadedChunks=Math.max(archive.loadedChunks,j+1);
-          if(parts.length===0){safeStart=j+1;safeBytes=archive.loadedBytes;}
-        }).catch(err=>{archive.failed=err.message;return {err,src};}));
-      }
-      const results=await Promise.all(jobs);
-      const bad=results.find(r=>r&&r.err);
-      if(bad){
-        parts.length=0;
-        fail(bad.err.message,()=>runFrom(batchStart,batchBytes));
-        return;
-      }
-      paint('Registering local archive · '+archive.registeredAssets+' / '+totalAssets);
-      await yieldFrame();
-    }
+    try{await loadMedia(progress);}
+    catch(err){fail(err.message,run);return;}
     archive.endMs=performance.now();
     archive.ready=true;
     paint('Entering Kurukshetra');
@@ -230,7 +164,7 @@ const bootLoader=`<script>
       fail(err.message,null);
     }
   }
-  runFrom(0,0);
+  run();
 })();
 </script>`
 const styles=['cue','menus'].map(file=>read(folder+file+'.css')).join('\n')
@@ -243,4 +177,4 @@ const html=read(folder+'index.html')
 assert(!html.includes('type="module"')&&html.includes('battle.js'))
 write('Chakravyuha.html',html)
 console.log('Built '+local+'/Chakravyuha.html')
-console.log(files.length+' assets, '+(bytes/1048576).toFixed(1)+' MiB before base64, '+chunkFiles.length+' media scripts')
+console.log(files.length+' assets, '+(bytes/1048576).toFixed(1)+' MiB before base64, '+chunkFiles.length+' media chunks')

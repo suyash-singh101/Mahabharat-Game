@@ -10,6 +10,7 @@ const field=()=>({value:new Vector4()})
 const age=[.32,.49,.64,.27,.65,.41,.12,.57,.48,.42]
 function controls(u,p,a){
  if(u.flSpread)u.flSpread.value.x=p.softJaw ? .983 : 0
+ u.flBattleWear.value=a.face.userData.battleWear??0
  u.flSim.value=p.simulated?1:0
  u.flUnfold.value=p.lidReport?.unfold??0
  if(p.lipContour)u.flLip.value.set(p.lipContour)
@@ -53,7 +54,7 @@ function beautySlot(mesh,old,replacement){
 export function surface(actor){
  const patches=[]
  const iris=aperture(actor.face)
- const u={flLens:{value:new Vector4(.727,.942,.751,.862)},flFilmLine:{value:new Vector4(1.02,1.01,1.39,1.137)},flIrisId:{value:actor.id},flUnfold:{value:0},flLip:{value:new Float32Array(84)},flSim:{value:0},flRim:{value:iris.values},flDrive:field(),flTissue:field(),flMouth:field(),flEye:field(),flL:field(),flR:field()}
+ const u={flBattleWear:{value:0},flLens:{value:new Vector4(.727,.942,.751,.862)},flFilmLine:{value:new Vector4(1.02,1.01,1.39,1.137)},flIrisId:{value:actor.id},flUnfold:{value:0},flLip:{value:new Float32Array(84)},flSim:{value:0},flRim:{value:iris.values},flDrive:field(),flTissue:field(),flMouth:field(),flEye:field(),flL:field(),flR:field()}
  if(actor.kind==='hero')u.flSpread={value:new Vector4(0,7.1,8,.71)}
  const fit=(mesh,key,patch)=>{
    const old=mesh.material
@@ -66,8 +67,12 @@ export function surface(actor){
    patches.push({mesh,old,m,slot:beautySlot(mesh,old,m)})
    return m
  }
+ // The cheaper morph-only path uses the original geometry. Its shader
+ // still needs rest coordinates to place the pigment, lips and wrinkles.
+ const g=actor.face.geometry
+ if(!g.attributes.faceRest)g.setAttribute('faceRest',g.attributes.position)
  const skin=fit(actor.face,u.flSpread?'skin-hero':'skin',dermis)
- skin.defaultAttributeValues={...skin.defaultAttributeValues,faceStress:[0,0,0,0],faceLid:[0,0,0,0],facePad:[0,0,0,0]}
+ skin.defaultAttributeValues={...skin.defaultAttributeValues,faceStress:[0,0,0],faceLid:[0,0,0,0],facePad:[0,0,0,0]}
  for(const eye of actor.eyes){
    const m=fit(eye,'cornea',cornea)
    m.roughness=.151

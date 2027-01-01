@@ -1,5 +1,6 @@
 // Abhimanyu's girth in the native bind pose. Height, joint spacing and
 // weapon sockets all stay in the authored frame.
+import {indexedNormals} from './cloth-grid.mjs'
 import {Line3,MathUtils,Vector3} from 'three'
 const {smoothstep,lerp}=MathUtils
 export const girth=.8
@@ -73,7 +74,7 @@ export function fitPrince(model,rig){
      p.lerp(center,amount)
      xyz.setXYZ(i,sign*p.x,p.y,p.z)
    }
-   g.computeVertexNormals()
+   indexedNormals(g)
    g.computeBoundingBox()
    g.computeBoundingSphere()
  })

@@ -2,11 +2,13 @@ import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
 import {writeFileSync,mkdirSync} from 'node:fs'
 import {scenes} from '../story.mjs'
+import {frameStats} from './frame-stats.mjs'
 
 // Run against the local server. The study flag exposes the live state
 // and leaves the frame loop stopped until run(). No scene selection,
 // simulated time, automatic prompts or actor state edits are used here.
 const {URL:base='http://127.0.0.1:5177/',OUT,CHANNEL='chrome',WIDTH=1280}=process.env
+const skipFilms=new Set(process.env.FULL==='1'?[]:['opening','order','silence'])
 const url=new URL(base)
 for(const key of ['capture','ui','save','sound'])url.searchParams.set(key,'')
 const offline=url.protocol==='file:'
@@ -20,7 +22,7 @@ const errors=[]
 page.on('pageerror',e=>{errors.push(e.message);console.error(e)})
 page.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url())})
 page.on('console',msg=>{
- if(msg.type()==='error'||msg.text().includes('CONTEXT_LOST_WEBGL')){
+ if(msg.type()==='error'||/CONTEXT_LOST_WEBGL|GL_INVALID_|INVALID_OPERATION|Feedback loop formed|Cinematic (interrupted|unavailable)/.test(msg.text())){
    errors.push(msg.text());console.error(msg.text().slice(0,550))
  }
 })
@@ -41,7 +43,31 @@ function instrument(){
    'burst','releaseSun','contact','parry','blocked','hurt','evaded','shatter','cleared','miss','lockHit','prise','pierced','swing'])
  // Record the exact frame deltas, calls at the input boundary and saves.
  // A problem frame can then be replayed without estimating key timing.
- const log=window.campaignLog={events:[],frames:[],calls:[],saves:[],shots:[]}
+ const log=window.campaignLog={events:[],frames:[],calls:[],saves:[],shots:[],stalls:[],programChanges:[]}
+ // An animation timestamp measures the interval since the previous
+ // callback. Record what that frame submitted, before catch-up ticks or
+ // the next input can be mistaken for the cause of the pause.
+ const {world}=a,render=world.render
+ let programs=world.renderer.info.programs.length
+ const phases={}
+ for(const [label,object,key] of [['terrain',world.terrain,'update'],['cast',world.stage,'update'],
+   ['portrait',world,'afterPose'],['pipeline',world.composer,'render']]){
+   const method=object[key]
+   if(!method)continue
+   object[key]=function(...args){
+     const start=performance.now()
+     const result=method.apply(this,args)
+     phases[label]=Math.round((performance.now()-start)*10)/10
+     return result
+   }
+ }
+ let began=0,simulated=0,drawStart=0,drawEnd=0,prior
+ world.render=function(...args){
+   drawStart=performance.now()
+   const result=render.apply(this,args)
+   drawEnd=performance.now()
+   return result
+ }
  const {advance,press,finishFilm,start,retry}=game
  for(const [name,method] of Object.entries({press,finishFilm,start,retry})){
    game[name]=(...args)=>{
@@ -50,8 +76,10 @@ function instrument(){
    }
  }
  game.advance=(dt,viewYaw)=>{
+   began=performance.now()
    log.calls.push(viewYaw==null?dt:['advance',dt,viewYaw])
    const batch=advance(dt,viewYaw)
+   simulated=performance.now()
    for(const e of batch){
      if(e.type==='save')log.saves.push([log.calls.length-1,e.save])
      if(!markers.has(e.type))continue
@@ -68,6 +96,18 @@ function instrument(){
    prev=ms
    old.copy(cam.quaternion)
    const state=s.mode==='play'?s.id:s.mode
+   if(s.mode==='play'){
+     const active=world.renderer.info.programs.length
+     if(active!==programs){
+       log.programChanges.push({scene:s.id,age:s.age,from:programs,to:active})
+       programs=active
+     }
+     if(dt>40&&state===tag&&prior)log.stalls.push({...prior,interval:Math.round(dt*100)/100})
+     const rd=v=>Math.round(v*10)/10
+     prior={scene:s.id,age:+s.age.toFixed(4),action:s.action?.id,wall:Date.now(),sim:rd(simulated-began),
+       draw:drawStart>=began?rd(drawEnd-drawStart):0,main:rd(performance.now()-began),
+       programs:world.renderer.info.programs.length,scale:world.toggles.renderScale,...phases}
+   }
    if(s.mode==='play'&&state===tag){
      const p=cam.position
      const h=a.cast.hero.position
@@ -114,13 +154,15 @@ function reader({id,seen,last,held,at,next,presses,retries}){
  }
  if(d&&dt>0&&dt<.283)return false
  if(s.time<next||s.mounted&&!s.rider?.hp||a?.id==='finish')return false
+ if(!a&&!presses&&s.spears.length)return {key:'spear',next:s.time+.16}
  if(!s.mounted&&pa?.entering&&Math.hypot(pa.x-s.hero.x,pa.z-s.hero.z)>4.176)return false
  if(a&&s.time-a.start<(a.link??a.span)-.105&&a.id!=='guard')return false
- const power=s.mounted?s.rider.guard>s.time||presses%3===0:pa?.cart||pa?.guard||s.scene.final&&s.counter>s.time||presses%4===2
- const wish=!s.mounted&&s.canFinish?'finish':s.charge>=100?'burst':power&&s.stamina>=19?'heavy':'light'
+ const power=pa?.cart||pa?.guard||s.scene.final&&s.counter>s.time||presses%4===2
+ if(wheel)return false
+ const wish=s.mounted?'light':s.canFinish?'finish':s.charge>=100?'burst':power&&s.stamina>=19?'heavy':'light'
  return {key:wish,next:s.time+.146}
 }
-const buttons={light:'j',heavy:'l',guard:'k',dodge:'Space',target:'q',burst:'u',finish:'e'}
+const buttons={spear:'f',light:'j',heavy:'l',guard:'k',dodge:'Space',target:'q',burst:'u',finish:'e'}
 async function play(){
  const ctl={id:'',seen:-1,last:-1,at:-2,next:-1,presses:0,retries:0}
  const visits=[],films=[]
@@ -143,7 +185,7 @@ async function play(){
      await wait(()=>window.__CHAKRA__.films.active&&!window.__CHAKRA__.films.active.pending,20000)
      const fallbackCard=await page.evaluate(()=>!!window.__CHAKRA__.films.active?.card)
      assert.equal(fallbackCard,false,'Expected real 2.5D cinematic for '+r.film)
-     if(['opening','order','silence'].includes(r.film))await enter()
+     if(skipFilms.has(r.film))await enter()
      continue
    }
    if(r.id){
@@ -167,14 +209,29 @@ async function play(){
  throw Error('Exceeded 14 minutes of real-time play')
 }
 function inspect(log){
- const totals=[]
+ const totals=[],failures=[]
  for(const id of new Set(log.frames.map(e=>e[0]))){
    const rows=log.frames.filter(e=>e[0]===id)
-   const dt=rows.map(e=>e[2]).sort((a,b)=>a-b)
-   const fps=1000*dt.length/dt.reduce((a,b)=>a+b)
-   totals.push([id,rows.length,+fps.toFixed(1),dt[Math.floor(.95*dt.length)],Math.max(...rows.map(e=>e[3]))])
+   const dt=rows.map(e=>e[2])
+   const {mean:fps,floor}=frameStats(dt)
+   dt.sort((a,b)=>a-b)
+   const worst=rows.find(row=>row[2]===dt.at(-1))
+   const percentile=p=>dt[Math.ceil(p*dt.length)-1]
+   if(fps<Number(process.env.MIN_FPS))failures.push(id+' averaged '+fps.toFixed(2)+' FPS')
+   if(floor!=null&&floor<Number(process.env.MIN_ROLLING_FPS))failures.push(id+' fell to '+floor.toFixed(2)+' FPS over 45 frames')
+   if(worst[2]>Number(process.env.MAX_MS))failures.push(id+' took '+worst[2]+' ms at '+worst[1]+' s')
+   totals.push({scene:id,frames:rows.length,fps:+fps.toFixed(1),lowest45:floor==null?null:+floor.toFixed(1),p95:percentile(.95),p99:percentile(.99),
+     maxMs:worst[2],over40:dt.filter(ms=>ms>40).length,peakAt:worst[1],action:worst[4]??'',
+     peakCameraDegSec:Math.max(...rows.map(e=>e[3]))})
  }
- console.log('Scene, frames, fps, p95 frame time (ms), peak camera speed (degrees/s)',totals)
+ console.log('Gameplay frame times in ms. Peak time is in scene seconds.')
+ console.table(totals)
+ // Opt in on a reference machine. Report all scenes before failing a
+ // budget, and keep the underlying timestamps even on a failed run.
+ const dodge=log.frames.filter(([id,t])=>id==='crossfire'&&t>=2.95&&t<=3.8)
+ if(dodge.length)console.log('Crossfire approach, 2.95 to 3.80 s. Peak',Math.max(...dodge.map(r=>r[2])),'ms')
+ console.log('Program count changes after warm-up',log.programChanges)
+ return failures
 }
 try{
  if(offline)await page.context().setOffline(true)
@@ -193,13 +250,17 @@ try{
  })
  console.log(result.wall+'s',record)
  const log=await page.evaluate(()=>window.campaignLog)
- inspect(log)
- assert.deepEqual(result.films,['opening','gate','order','counsel','silence','lament'])
+ const failures=inspect(log)
+ assert.deepEqual(result.films,['opening','gate','order','counsel','wreck','disarm','silence','stand','lament'])
+ const endings=log.calls.filter(call=>call[0]==='finishFilm')
+ assert.deepEqual(endings.map(call=>call[2]),result.films.map(id=>skipFilms.has(id)),'Unexpected film skip')
  assert.deepEqual([...new Set(result.visits)],scenes.map(o=>o.id))
- assert(record.stats.hits>0&&record.stats.beats>=12)
+ assert(record.stats.hits>0&&record.stats.beats>=7)
+ assert(log.events.some(e=>e.type==='contact'&&e.action==='spear'),'No spear landed')
  assert(record.storage)
  assert.deepEqual(record.saved?.stats,record.stats)
  assert.equal(errors.length,0,errors.join(' '))
+ assert.equal(failures.length,0,failures.join(', '))
  console.log('Full campaign passed with automated keyboard input in Chrome.')
 }catch(error){
  console.error(error)

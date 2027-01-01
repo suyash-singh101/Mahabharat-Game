@@ -1,3 +1,4 @@
+import {gameBytes} from '../delivery/client.mjs'
 // Drivers share one pair of curled hands. The shaft through each grip is a
 // separate socket in the wrist frame. A turn of the wrist pulls the lead,
 // without attaching the leather to an elbow joint or stopping at the wrist.
@@ -17,9 +18,7 @@ export function handData(buffer){
  return {p:new Float32Array(buffer,8,6*points),index:new Uint16Array(buffer,8+24*points,tris)}
 }
 export async function loadHand(){
- const res=await fetch(T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Fist.bin'))
- if(!res.ok)throw Error('Missing hand geometry')
- return handData(await res.arrayBuffer())
+ return handData(await gameBytes(T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Fist.bin')))
 }
 const pose=s=>new T.Quaternion().setFromEuler(new T.Euler(-.196,-.214*s,-.131*s,'YXZ'))
 export function loopEnd(s){

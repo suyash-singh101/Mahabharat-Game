@@ -149,13 +149,17 @@ export function troupe(cast){
    const heave=pulse(u-.686,.321)
    const breath=.518+.413*sin(s.elapsed*5.63)
    const hold=window(u,-.864,-.36,-.051,.381)
-   const blink=max(.846*first,.923*shock,.747*pulse(t-1.728,.041),.793*pulse(u-.045,.055))
+   // The scene clock stops at the wheel prompt. Keep blinks on live
+   // time and relax the squint until he puts his weight into the lift.
+   const grip=rim?window(u,-.92,-.33,.04,.548):0
+   const blinkOnLift=rim?grip*pulse(s.elapsed%3.637-1.572,.063):.793*pulse(u-.045,.055)
+   const blink=max(.846*first,.923*shock,.747*pulse(t-1.728,.041),blinkOnLift)
    const strain=.341*brace+.24*first+.261*shock+.551*effort
    for(const [name,v]of Object.entries({
      BrowFurrow:.473+.473*strain+.266*hold,Guard:.184+.211*brace+.104*shock,
-     Cry:.096+.083*breath+.217*first+.316*shock+.136*stun+.214*brace+.183*effort+.417*heave,
+     Cry:.096+.083*breath-.109*grip+.217*first+.316*shock+.136*stun+.214*brace+.183*effort+.417*heave,
      Blink:blink,Flinch:.346*first+(hurt?.627:.337)*shock,
-     BattleGrit:.291+.683*strain+.22*hold,Squint:.132+.221*strain+.176*heave,
+     BattleGrit:.291+.683*strain+.22*hold,Squint:.132-.084*grip+.221*strain+.176*heave,
      Breath:.188+breath*.257+.189*effort,Brace:.293+.837*strain,Vigil:stun*.41
    }))hero.set(name,v,w)
  }
@@ -282,6 +286,19 @@ export function troupe(cast){
  function update(s){
    if(s.challenge)exchange(s)
    else if(s.clinch)cast.clasp.faces(s)
+   else if(s.stand){
+     const q=s.stand,end=q.ending,left=end?end.length-end.age:10
+     const flinch=end?pulse(end.age-.46,.27):pulse(s.time-s.hurtAt-.094,.149)
+     const rise=1-smooth(left,.21,1.39)
+     const pain=.28+.48*q.wear
+     const gasp=(.5+.5*sin(s.time*4.76))*(1-rise)
+     hero.set('Blink',max(flinch,.87*pulse(left-1.78,.184)),.95)
+     hero.set('Flinch',.7*flinch+.16*pain,.79)
+     hero.set('Cry',.143+.25*gasp+.41*rise,.94)
+     hero.set('Breath',.21+.32*gasp,.84)
+     hero.set('BrowFurrow',.39+.31*pain+.25*rise,.94)
+     hero.set('BattleGrit',.27+.44*rise+.23*flinch,.91)
+   }
    else if(s.action?.pair)finish(s)
    else if(s.id==='boarding'&&cast.raid?.targets.contest?.q)wrestle(s)
    else if(s.id==='fall'||s.id==='silence')lastStand(s)

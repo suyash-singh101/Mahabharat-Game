@@ -160,6 +160,10 @@ export function wakes(locations,bindings,depth){
   return {p,profile:new T.Vector4(dx,dz,top,seed),dist:0}
  })
  return {
+  async prewarm(renderer,camera){
+   await renderer.compileAsync(scene,camera)
+   renderer.initTexture(noise)
+  },
   draw(renderer,camera,t,frame,k=1){
    if(k<=0)return
    uniforms.time.value=t;uniforms.sequence.value=(frame%16)*.618034;uniforms.gain.value=k

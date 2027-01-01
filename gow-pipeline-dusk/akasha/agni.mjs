@@ -1,3 +1,5 @@
+import {volumeSource} from '../delivery/client.mjs'
+import {restorable} from '../delivery/volumes.mjs'
 // The fire is a time-varying, three-dimensional density field. Integrate
 // emission and extinction only in the portion in front of opaque depth.
 // This pass shares the fog and depth buffers, including a still camera's
@@ -8,16 +10,15 @@ import {FROXEL_SAMPLING_GLSL} from './air.mjs'
 export {sites} from './hearths.mjs'
 export async function thermal(){
  const url=T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Agni.bin')
- const res=await fetch(url)
- if(!res.ok)throw new Error('Could not load fire volume '+res.status)
- const stream=res.body.pipeThrough(new DecompressionStream('gzip'))
- const voxels=new Uint8Array(await new Response(stream).arrayBuffer())
+ const read=await volumeSource(url)
+ const voxels=new Uint8Array(await read())
  if(voxels.length!==384*640*48*2)throw Error('Incorrect fire volume dimensions')
  const heat=new T.Data3DTexture(voxels,384,640,48)
  heat.format=T.RGFormat
  heat.unpackAlignment=1
  heat.minFilter=heat.magFilter=T.LinearFilter
  heat.needsUpdate=true
+ restorable(heat,async()=>new Uint8Array(await read()))
  heat.name='Agni • 64 heat and soot fields'
  return heat
 }
@@ -107,6 +108,10 @@ export function pyres(heat,locations,bindings,depth){
  mesh.frustumCulled=false
  scene.add(mesh)
  return {
+  async prewarm(renderer,camera){
+   await renderer.compileAsync(scene,camera)
+   renderer.initTexture(heat)
+  },
   draw(renderer,camera,time,frame){
    uniforms.seconds.value=time
    uniforms.uJitter.value=frame*.618034%1

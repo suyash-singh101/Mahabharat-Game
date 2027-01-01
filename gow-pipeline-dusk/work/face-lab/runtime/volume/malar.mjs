@@ -1,8 +1,10 @@
+import {uploads,stressRegion} from './upload.mjs'
 // Abhimanyu only. Local offsets in the fitted face's millimetre frame.
 // Keep the hinge motion, lid margin, nostril and lip seal independent.
 // Only the lab's private draw buffers are written. The source stays intact.
 import {BufferAttribute,DynamicDrawUsage} from 'three'
 import {bell,ease,clamp} from '../math.mjs'
+import {buildSteps,finishSteps} from '../../../../akasha/loading.mjs'
 const {abs,hypot,floor,max,min,sign,sqrt}=Math
 const W=43,H=35,count=W*H,spacing=4.2
 const E=1e-16
@@ -57,7 +59,7 @@ function exterior(nodes,tri){
  for(let i=1;i<parent.length;i++)if(parent[i]<parent[shell])shell=i
  return n=>find(n.k/3)===shell
 }
-function prepare(face,guide){
+function* prepare(face,guide,include){
  const g=face.geometry,p=g.userData.bindPosition||g.attributes.position
  const native=face.isSkinnedMesh&&face.skeleton.bones.some(b=>b.name==='JoHead1')
  const scale=native?.001085:.001,side=native?-scale:scale
@@ -67,6 +69,7 @@ function prepare(face,guide){
  const slot=new Int32Array(p.count).fill(-1),nodes=[],tri=[]
  // Use the original fitted position attribute even after a pass switch.
  for(let i=0;i<p.count;i++){
+   if(i%2048===0)yield
    const j=i*3
    const x=rest[j]/side-2,y=1570.71-(rest[j+1]-(native?.111765703:0))/scale,z=(rest[j+2]+(native?.010651681:0))/side-9
    const u=abs(x)
@@ -110,11 +113,13 @@ function prepare(face,guide){
    nodes.push({j,k:k*3,ledge,region,core,arch,concave,angle,chin,tip,plane,contour,cell:4*(a+b*W),s:(1-v)*(1-w),t:v*(1-w),r:(1-v)*w,f:v*w,cover,
      mask,pad,mobile,sign:sign(x)})
  }
+ yield
  const I=g.index.array
  for(let i=0;i<I.length;i+=3){
    const a=slot[I[i]],b=slot[I[i+1]],c=slot[I[i+2]]
    if(a>=0&&b>=0&&c>=0)tri.push(a,b,c)
  }
+ yield
  const outer=exterior(nodes,tri)
  const T=Uint32Array.from(tri)
  const targets=nodes.filter(n=>(n.mask>.0001||n.contour>.0001||n.region>.0001)&&outer(n))
@@ -129,6 +134,7 @@ function prepare(face,guide){
    nJ[h]=j;nK[h]=k;nCell[h]=u.cell
    nS[h]=u.s;nT[h]=u.t;nR[h]=u.r;nF[h]=u.f
  }
+ yield
  faces(xyz,T,atRest)
  for(let h=0;h<nLen;h++){
    const u=nodes[h],k=u.k
@@ -138,7 +144,29 @@ function prepare(face,guide){
    if(d<E){u.mask=0;continue}
    atRest[k]/=d;atRest[k+1]/=d;atRest[k+2]/=d
  }
- const tJ=new Uint32Array(tLen),tK=new Uint32Array(tLen),tCell=new Uint32Array(tLen),tStress=new Uint32Array(tLen)
+ yield
+ // Normals are only transported at targets. Preserve every triangle
+ // in each target's fan in the original order, plus every vertex that
+ // contributes to the displacement grid. The remaining face has no
+ // influence on the pose.
+ const selected=new Uint8Array(nLen),live=new Uint8Array(nLen)
+ for(const v of targets)selected[v.k/3]=live[v.k/3]=1
+ const tris=[]
+ for(let i=0;i<T.length;i+=3){
+   const a=T[i],b=T[i+1],c=T[i+2]
+   if(!selected[a/3]&&!selected[b/3]&&!selected[c/3])continue
+   live[a/3]=live[b/3]=live[c/3]=1
+   tris.push(a,b,c)
+ }
+ const fan=Uint32Array.from(tris)
+ const active=[],restFan=[]
+ for(let h=0;h<nLen;h++){
+   if(live[h]||nW[h])active.push(h)
+   if(live[h])restFan.push(h)
+ }
+ const full=Uint32Array.from(active),quiet=Uint32Array.from(restFan)
+ yield
+ const tJ=new Uint32Array(tLen),tK=new Uint32Array(tLen),tCell=new Uint32Array(tLen),tPadOffset=new Uint32Array(tLen)
  const tS=new Float32Array(tLen),tT=new Float32Array(tLen),tR=new Float32Array(tLen),tF=new Float32Array(tLen)
  const tMask=new Float32Array(tLen),tPadSqrt=new Float32Array(tLen),tMobile=new Float32Array(tLen),tSign=new Float32Array(tLen)
  const tCore=new Float32Array(tLen),tArch=new Float32Array(tLen),tConcave=new Float32Array(tLen),tAngle=new Float32Array(tLen)
@@ -147,7 +175,7 @@ function prepare(face,guide){
  const regList=[]
  for(let h=0;h<tLen;h++){
    const v=targets[h]
-   tJ[h]=v.j;tK[h]=v.k;tCell[h]=v.cell;tStress[h]=4*(v.j/3)
+   tJ[h]=v.j;tK[h]=v.k;tCell[h]=v.cell;tPadOffset[h]=4*(v.j/3)
    tS[h]=v.s;tT[h]=v.t;tR[h]=v.r;tF[h]=v.f
    tMask[h]=v.mask;tPadSqrt[h]=sqrt(v.pad);tMobile[h]=v.mobile;tSign[h]=v.sign
    tCore[h]=v.core;tArch[h]=v.arch;tConcave[h]=v.concave;tAngle[h]=v.angle
@@ -160,6 +188,10 @@ function prepare(face,guide){
  const stride=W*4
  const smoothArr=new Float32Array(p.count*4)
  const smooth=new BufferAttribute(smoothArr,4).setUsage(DynamicDrawUsage)
+ const written=new Uint8Array(p.count)
+ for(const h of regIdx)written[tPadOffset[h]>>2]=1
+ const sendPad=uploads(smooth,written)
+ stressRegion(face,mask=>{for(const i of tPadOffset)mask[i>>2]=1})
  // Average actual surface orientations over the cheek only. Keep this
  // separate from the optical normal, which contains pores and fine creases.
  function filter(settings){
@@ -182,15 +214,21 @@ function prepare(face,guide){
      const x=s0*grid[c]+t0*grid[c+4]+r0*grid[c2]+f0*grid[c2+4]
      const y=s0*grid[c+1]+t0*grid[c+5]+r0*grid[c2+1]+f0*grid[c2+5]
      const z=s0*grid[c+2]+t0*grid[c+6]+r0*grid[c2+2]+f0*grid[c2+6]
-     const d=1/max(E,hypot(x,y,z))
-     const o=tStress[h]
+     const d=1/max(E,sqrt(x*x+y*y+z*z))
+     const o=tPadOffset[h]
      smoothArr[o]=x*d;smoothArr[o+1]=y*d;smoothArr[o+2]=z*d;smoothArr[o+3]=tRegion[h]
    }
+   sendPad()
    smooth.needsUpdate=true
-   if(g.attributes.facePad!==smooth)g.setAttribute('facePad',smooth)
+   if(face.geometry.attributes.facePad!==smooth)face.geometry.setAttribute('facePad',smooth)
  }
  const cachedDPos=new Float32Array(tLen*3)
  const cachedDNorm=new Float32Array(tLen*3)
+ // These are touched only by a close-up. Include the fitted stencil and
+ // the private output pages in the same bounded walk as the skin kernel.
+ include?.(fan,full,quiet,xyz,dis,atRest,atPose,nJ,nK,nCell,nW,nS,nT,nR,nF,tJ,tK,tCell,tPadOffset,
+   tS,tT,tR,tF,tMask,tPadSqrt,tMobile,tSign,tCore,tArch,tConcave,tAngle,tChin,tTip,
+   tPlane,tLedge,tContour,tRegion,regIdx,smoothArr,cachedDPos,cachedDNorm)
  const lastWeights=new Float32Array(P.length)
  let hasCache=false,lastAmount=-1,lastJaw=-1,lastSculpt=-1,solveFrame=0
  return function pose(p,settings={}){
@@ -219,7 +257,7 @@ function prepare(face,guide){
          pos[j]+=cachedDPos[o];pos[j+1]+=cachedDPos[o+1];pos[j+2]+=cachedDPos[o+2]
          nrm[j]+=cachedDNorm[o];nrm[j+1]+=cachedDNorm[o+1];nrm[j+2]+=cachedDNorm[o+2]
          if(dampStress){
-           const si=tStress[h],t=1-.342*amount*tMask[h]
+           const si=tJ[h],t=1-.342*amount*tMask[h]
            stress[si]*=t;stress[si+1]*=t;stress[si+2]*=t
          }
        }
@@ -236,7 +274,9 @@ function prepare(face,guide){
    for(let i=0;i<P.length;i++){const w=weights[i];if(w){actP.push(P[i]);actPW.push(w)}}
    const nActP=actP.length
    const invSide=1/side,invNegScale=-1/scale
-   for(let h=0;h<nLen;h++){
+   const used=amount?full:quiet
+   for(let q=0;q<used.length;q++){
+     const h=used[q]
      const j=nJ[h],k=nK[h]
      let x=pos[j]-rest[j],y=pos[j+1]-rest[j+1],z=pos[j+2]-rest[j+2]
      for(let i=0;i<nActP;i++){
@@ -244,6 +284,7 @@ function prepare(face,guide){
        x+=w*m[j];y+=w*m[j+1];z+=w*m[j+2]
      }
      xyz[k]=rest[j]+x;xyz[k+1]=rest[j+1]+y;xyz[k+2]=rest[j+2]+z
+     if(!amount)continue
      x*=invSide;y*=invNegScale;z*=invSide
      dis[k]=x;dis[k+1]=y;dis[k+2]=z
      const w=nW[h]
@@ -255,7 +296,7 @@ function prepare(face,guide){
      grid[c2]+=wr*x;grid[c2+1]+=wr*y;grid[c2+2]+=wr*z;grid[c2+3]+=wr
      grid[c2+4]+=wf*x;grid[c2+5]+=wf*y;grid[c2+6]+=wf*z;grid[c2+7]+=wf
    }
-   blur(grid,tmp,1);blur(tmp,grid,W)
+   if(amount){blur(grid,tmp,1);blur(tmp,grid,W)}
    const influence=settings.share??.919
    const bulk=settings.bulk??.434
    const lift=settings.lift??.249
@@ -298,14 +339,14 @@ function prepare(face,guide){
      pos[j]+=px;pos[j+1]+=py;pos[j+2]+=pz
      xyz[k]+=px;xyz[k+1]+=py;xyz[k+2]+=pz
      if(doStress&&w){
-       const si=tStress[h],t=1-.342*w
+       const si=tJ[h],t=1-.342*w
        stress[si]*=t;stress[si+1]*=t;stress[si+2]*=t
      }
    }
    // Transport each authored normal by the rotation from its rest fan
    // to its new area-weighted fan. Remove the native relative normal
    // morph exactly once, since Three.js adds it back in the vertex stage.
-   faces(xyz,T,atPose)
+   faces(xyz,fan,atPose)
    if(settings.filter!==0)filter(settings)
    const actN=[],actNW=[]
    if(N)for(let i=0;i<N.length;i++){const v=weights[i];if(v){actN.push(N[i]);actNW.push(v)}}
@@ -317,7 +358,7 @@ function prepare(face,guide){
      if(!w){cachedDNorm[o]=cachedDNorm[o+1]=cachedDNorm[o+2]=0;continue}
      const a=atRest[k],b=atRest[k+1],c=atRest[k+2]
      const px0=atPose[k],py0=atPose[k+1],pz0=atPose[k+2]
-     const len=hypot(px0,py0,pz0)
+     const len=sqrt(px0*px0+py0*py0+pz0*pz0)
      if(len<E){cachedDNorm[o]=cachedDNorm[o+1]=cachedDNorm[o+2]=0;continue}
      const invLen=1/len
      const x=px0*invLen,y=py0*invLen,z=pz0*invLen
@@ -344,12 +385,16 @@ function prepare(face,guide){
  }
 }
 
-export function malar(face){
+export function malar(face,include){
  const guide=face.geometry.attributes.normal
  let solve
- return (p,settings)=>{
+ function apply(p,settings){
    if(settings===false)return
-   solve??=prepare(face,guide)
+   solve??=finishSteps(prepare(face,guide,include))
    solve(p,settings)
  }
+ // Build the stencil between loading paints. The first simulated pose
+ // should only have to solve it, including when the opening is skipped.
+ apply.prepare=async()=>{solve??=await buildSteps(prepare(face,guide,include))}
+ return apply
 }

@@ -1,3 +1,4 @@
+import {gameBytes} from '../delivery/client.mjs'
 // The occlusion channels are part of the body, so they move with the skin
 // and never ghost across fast-moving wrists or a broken dhal.
 import * as T from 'three'
@@ -13,16 +14,14 @@ import {loadGpuTexture} from './ktx2.mjs'
 const prefix='/gow-pipeline-dusk/assets/Akasha/'
 export async function loadRelief(){
  const path=prefix+'Visibility.bin'
- const [res,hammer,hide,dermis,folds,teak]=await Promise.all([
-  fetch(T.DefaultLoadingManager.resolveURL(path)),...['Forge','Hide','Dermis','Folds','Teak'].map(key=>loadGpuTexture(prefix+key+'.png'))
+ const [bytes,hammer,hide,dermis,folds,teak]=await Promise.all([
+  gameBytes(T.DefaultLoadingManager.resolveURL(path)),...['Forge','Hide','Dermis','Folds','Teak'].map(key=>loadGpuTexture(prefix+key+'.png'))
  ])
  for(const map of [hammer,hide,dermis,folds,teak]){
   map.wrapS=map.wrapT=T.RepeatWrapping
   map.flipY=false
   map.anisotropy=4
  }
- if(!res.ok)throw Error('Visibility data '+res.status)
- const bytes=await res.arrayBuffer()
  const size=new DataView(bytes).getUint32(0,true)
  const lookup=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,4,size)))
  folds.wrapS=folds.wrapT=T.ClampToEdgeWrapping

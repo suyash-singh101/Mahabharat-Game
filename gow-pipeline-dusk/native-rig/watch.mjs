@@ -110,6 +110,27 @@ export function readySword(b,player,direct,mount,bridge,take){
    const j=live?(parry?7.36:17.75)+30*impact:seat
    take(clip,j,1,moving?upperBody:null,!moving)
    if(moving)guardStep(b,k)
+   if(k.blade){
+     // Receive a cut obliquely with the strong of the talwar. Pull
+     // the buckler against the left ribs to clear the blade. Separate
+     // the elbow give from the later turn that sheds the other edge.
+     const catchBlow=live?pulse(impact,.058,.204):0
+     const liftOff=live?pulse(impact-.028,.154,.326):0
+     front(.19-.132*catchBlow+.19*liftOff,.041-.057*catchBlow,-.031)
+     face(-.026,.064,.927)
+     raise(vec(.442,1.121,.265),turn(-.12,.781,.278))
+     const z=.593-.081*catchBlow
+     const hand=cover==='hook'?vec(-.29,1.564-.086*catchBlow,z):vec(-.234,1.018,z)
+     const weapon=cover==='hook'?vec(.953,.159+.42*liftOff,.386):vec(.831,.479+.497*liftOff,.344)
+     hand.x-=.194*liftOff
+     direct(hand,weapon,cover==='hook'?vec(0,1,.24):vec(.51,-.88,.35))
+   }else if(live&&k.incoming){
+     const recoil=pulse(impact,.062,.206)
+     const turnOut=parry?pulse(impact-.024,.161,.283):0
+     twist(mid,-.051*recoil,.081*turnOut,.041*recoil)
+     twist(back,-.038*recoil,.046*turnOut,0)
+     twist(left.c,-.075*recoil,.131*turnOut,-.062*recoil)
+   }
    return [clip,j]
  }
  function move(id,frame,k){
@@ -148,7 +169,7 @@ export function readySword(b,player,direct,mount,bridge,take){
  }
  function carry(id,frame,key,clock,span,k={}){
    const covering=k.guard??['0052','0053','0056'].includes(id)
-   const face=covering&&k.incoming==='sword'?key+'-edge-'+k.cover:key
+   const face=covering&&k.incoming==='sword'?key+'-edge-'+k.cover+(k.blade?'-bind':''):key
    const phase=covering&&k.walk!=null?face+'-step':face
    bridge.role=(id==='0136'||covering)?'protect':null
    let sample

@@ -18,15 +18,15 @@ export function bindShot(s,cast,frame,blend,base,options){
   const kick=track(missed?'miss':'toss',Math.max(0,t-2.767)*30)
   const slim=max(0,1.68-cast.world.camera.aspect)
   const steady=options.steady?0:1
-  const threat=frame(from(face,1.099+.386*slim,.196+.237*meet.h,-1.252+.244*meet.d),
-      helm.clone().lerp(iron,.228),36.1+7*slim,1.413,.578,helm,steady*(-.04+.204*meet.roll))
-  const catchShot=frame(from(face,1.97+.247*slim+.65*meet.d,.046+.263*meet.h,-.368-.342*meet.x),
-      face.clone().lerp(clash,.41),41.4+6*slim,1.379,.517,clash,steady*(-.034+.246*meet.roll))
-  const bindShot=frame(from(face,1.269+.291*slim+.374*bind.d,.043+.478*bind.h,-.093+.48*bind.x+.17*bind.yaw),
-      from(face,0,-.095-.043*q.press,.025),33+8*slim,1.234,.318,face,steady*(.017+.31*bind.roll))
+  const threat=frame(from(face,1.58+.386*slim,.196+.237*meet.h,-1.252+.244*meet.d),
+      helm.clone().lerp(iron,.247),40.3+7*slim,1.413,.578,helm,steady*(-.04+.204*meet.roll))
+  const catchShot=frame(from(face,2.417+.247*slim+.45*meet.d,.046+.263*meet.h,-.368-.342*meet.x),
+      face.clone().lerp(clash,.41),43.1+6*slim,1.379,.517,clash,steady*(-.034+.246*meet.roll))
+  const bindShot=frame(from(face,1.836+.291*slim+.214*bind.d,.078+.261*bind.h,.247+.214*bind.x+.09*bind.yaw),
+      from(face,0,-.061-.039*q.press,.013),37.8+8*slim,1.451,.533,face,steady*(.017+.31*bind.roll))
   const winner=won?head:helm
-  const heaveShot=frame(from(face,1.778+.556*slim+.393*heave.d,-.136+.31*heave.h,.079+.336*heave.x),
-      face.clone().lerp(winner,.151),39.5+7*slim,1.313,.49,winner,steady*(.046+.216*heave.roll))
+  const heaveShot=frame(from(face,2.154+.556*slim+.38*heave.d,-.136+.31*heave.h,.079+.336*heave.x),
+      face.clone().lerp(winner,.151),39.5+7*slim,1.427,.74,winner,steady*(.046+.216*heave.roll))
   const wide=frame(from(chest,2.638+.617*slim+.511*kick.d,.151+.492*kick.h,-.443+.277*kick.x),
       chest.clone().lerp(face,.316),42.2+9*slim,1.946,.906,face,steady*(.328*kick.roll))
   const victim=reversal?helm:head,weapon=reversal?edge:iron

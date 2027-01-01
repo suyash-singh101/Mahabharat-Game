@@ -1,3 +1,5 @@
+import {gameModel} from '../delivery/client.mjs'
+import {yieldTask} from './loading.mjs'
 // Fit the local sculpt to the existing articulated elephant. Charge,
 // sweep, footfall effects and collision all keep the same joint hierarchy.
 import {grasp} from './charioteer.mjs'
@@ -10,12 +12,12 @@ import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {clone} from 'three/addons/utils/SkeletonUtils.js'
 import {hideNoise,hideFinish,hideMap,sampleHide} from './hide.mjs'
-import {armour} from './caparison.mjs'
+import {buildArmour} from './caparison.mjs'
 import {soldier} from '../combat.mjs'
 
 const {abs,sin,cos,PI}=Math,smooth=T.MathUtils.smoothstep
 export async function gajaSource(){
- const [gltf,flex]=await Promise.all([new GLTFLoader().loadAsync('/charge-ultra/models/elephant_ultra.glb'),loadFlex(),sampleHide()])
+ const [gltf,flex]=await Promise.all([gameModel(new GLTFLoader(),'/charge-ultra/models/elephant_ultra.glb'),loadFlex(),sampleHide()])
  return {...sculptBull(gltf.scene.getObjectByName('WarElephantMesh')),flex}
 }
 export function sculptBull(model){
@@ -200,10 +202,13 @@ export async function elephants(root,source,fight,driver,soil){
    m.decompose(f.group.position,f.group.quaternion,f.group.scale)
    f.group.name='Gaja • guard '+i
   }
+  await yieldTask()
   applyFlex(f.animations,source.flex,variant)
   role.actor=f
   const model=riggedBull(f,source,variant?1:-1,!m)
-  role.kit=armour(model,variant,i%3!==0,!m)
+  await yieldTask()
+  role.kit=await buildArmour(model,variant,i%3!==0,!m)
+  await yieldTask()
   role.step=padFit(model,soil,i===0)
   if(i===0)for(const b of model.skeleton.bones)if(b.name.startsWith('Pad'))f.saveJoint(b)
   const sentinel=f.node('Thorax')
@@ -228,7 +233,7 @@ export async function elephants(root,source,fight,driver,soil){
   sentry.play('Guard',i*.741%2)
  }))
  const tick=time=>{
-  if(fight.boss.active&&fight.boss.bout.s.index===3){
+  if(fight.boss?.active&&fight.boss.bout.s.index===3){
     const sentry=roles[1].actor,[x,z,yaw]=flankBull
     sentry.group.position.set(x,soil(x,z)-.009,z)
     sentry.group.rotation.y=yaw

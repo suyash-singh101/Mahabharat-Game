@@ -195,7 +195,7 @@ export function cinders(root,soil){
    if(index>=count)return
    start.setXYZ(index,a.x,a.y,a.z)
    end.setXYZ(index,b.x,b.y,b.z)
-   energy.setXYZW(index,r,g,b0,w)
+   energy.setXYZW(index,1.42*r,1.4*g,1.28*b0,1.49*w)
    index++
  }
  function sample(event,profile,elapsed){

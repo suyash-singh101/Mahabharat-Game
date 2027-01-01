@@ -3,6 +3,14 @@
 // path length. Rebuild normals only across a continuous patch of water.
 import * as T from 'three'
 import {capacity} from './runoff.mjs'
+import {waitForGPU} from './warmup.mjs'
+// The ground under a moving sheet has almost zero motion. Write its
+// uncovered fraction into the fog buffer so temporal reconstruction
+// can respond to a short splash without losing still detail elsewhere.
+export const sprayBlend={
+ blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
+ blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneMinusSrcAlphaFactor
+}
 const head=/* glsl */`
  uniform mat4 uLens;
  uniform vec2 uSize;
@@ -28,7 +36,7 @@ const particles=/* glsl */`
  flat out float visible;
  void main(){
    vec3 q=(position+delta*(12.*uStrike.x))*(1./32768.);
-   float a=fract(.5+atan(q.y,q.x*1.8)*.15915494309)*64.;
+   float a=fract(.5+atan(q.y,sign(uRoll.x)*q.x*1.8)*.15915494309)*64.;
    int i=int(a)&63;
    float wet=mix(uSupply[i],uSupply[(i+1)&63],fract(a));
    // Tracking the same markers lets fine spray outrun the broad sheet
@@ -192,8 +200,11 @@ const liquid=/* glsl */`
    vec3 radiance=mix(through,bounce,f);
    float scatter=.24+.76*direct;
    float glint=direct*sunDisk+scatter*.91*pow(max(0.,dot(ray,uSunDir)),39.);
-   float crest=mix(.32,1.,bead)*(.104+.414*edge);
-   vec3 foam=(sky*.51+uSunColor*scatter*(.27+back*.84))*crest;
+   // Entrained air catches the sky along thin, breaking crests.
+   // Keep the body of the sheet transparent, even against dark soil.
+   float froth=smoothstep(.001,.014,path)*(1.-smoothstep(.015,.062,path));
+   float crest=(.14+.66*edge+.19*bead)*(.45+.55*froth);
+   vec3 foam=(max(vec3(.113,.133,.16),sky*.86)+uSunColor*scatter*(.38+back*.83))*crest;
    radiance+=uSunColor*glint*uMaterial.w;
    radiance+=(foam+sky*(.084+.19*f))*uMaterial.y;
    color=vec4(radiance*uGain,clamp(alpha*uMaterial.z,0.,1.));
@@ -216,6 +227,10 @@ export function waterline(stream,clips,materials){
    const u={...uniforms,uSupply:{value:new Float32Array(64)},uTransform:{value:new T.Vector4()},
      uStrike:{value:new T.Vector4()},uRoll:{value:new T.Vector4()}}
    const g=new T.BufferGeometry()
+   // Even with frustum culling off, Three sorts by the bounding centre.
+   // Scanning a whole packed clip per emitter costs a frame and measures
+   // the encoded coordinates, not the splash placed by the vertex shader.
+   g.boundingSphere=new T.Sphere(new T.Vector3(),2)
    const shader={uniforms:u,glslVersion:T.GLSL3,vertexShader:head+particles,fragmentShader:head+sphere}
    const a=new T.Points(g,new T.ShaderMaterial({...shader,blending:T.NoBlending}))
    const b=new T.Points(g,new T.ShaderMaterial({...shader,defines:{THICKNESS:1},transparent:true,
@@ -229,11 +244,12 @@ export function waterline(stream,clips,materials){
      const step=kind==='step',shield=kind==='shield'
      const age=stream.time-start+.004
      const id=step?(impact.forward?0:1):2
-     const tape=clips[id],scale=T.MathUtils.clamp((shield?.68:step?.54:.65)*power*strength,.155,1.51)
+     const tape=clips[id],scale=T.MathUtils.clamp((shield?.81:step?.76:.84)*power*strength,.155,1.51)
      const frame=120*age/sqrt(scale),k=floor(frame)
      if(k>=tape.n||pool<.024||!tape.length[k])return a.visible=b.visible=false
      a.visible=b.visible=true
      if(impact!==last){
+       g.boundingSphere.center.set(x,impact.height,z)
        g.setAttribute('position',tape.position)
        g.setAttribute('delta',tape.velocity)
        g.setAttribute('tag',tape.tag)
@@ -266,7 +282,7 @@ export function waterline(stream,clips,materials){
    const mesh=new T.Mesh(geometry,new T.ShaderMaterial({
      uniforms,glslVersion:T.GLSL3,vertexShader:plane,fragmentShader:head+fragmentShader,
      depthWrite:false,depthTest:false,transparent,
-     blending:transparent?T.NormalBlending:T.NoBlending
+     ...(transparent?sprayBlend:{blending:T.NoBlending})
    }))
    mesh.frustumCulled=false
    return mesh
@@ -277,7 +293,7 @@ export function waterline(stream,clips,materials){
     let n=0
     const previous=renderer.getRenderTarget(),w=previous.width,h=previous.height
     const fast=Boolean(options?.fastWater)
-    const sw=fast?max(2,Math.round(w*.5)):w,sh=fast?max(2,Math.round(h*.5)):h
+    const sw=fast?max(2,Math.round(w*.67)):w,sh=fast?max(2,Math.round(h*.67)):h
     let x0=1,y0=1,x1=-1,y1=-1
     project.multiplyMatrices(uLens.value,camera.matrixWorldInverse)
     const source=stream.bursts
@@ -286,7 +302,7 @@ export function waterline(stream,clips,materials){
       if(!emitters[i].arm(b,gain,options?.shear??.695))continue
       n++
       for(let k=0;k<8;k++){
-        point.set(b.x+(k&1?.92:-.92),k&2?.79:-.11,b.z+(k&4?.92:-.92))
+        point.set(b.x+(k&1?.92:-.92),b.height+(k&2?.79:-.11),b.z+(k&4?.92:-.92))
         const m=project.elements
         if(m[3]*point.x+m[7]*point.y+m[11]*point.z+m[15]<.04){
           x0=y0=-1;x1=y1=1;break
@@ -303,9 +319,9 @@ export function waterline(stream,clips,materials){
     uniforms.uSize.value.set(w,h)
     uniforms.uWaterSize.value.set(sw,sh)
     uniforms.uFastWater.value=fast?1:0
-    uniforms.uRadius.value=options?.dropRadius??.00277
+    uniforms.uRadius.value=options?.dropRadius??.00358
     filter.uSpan.value=options?.waterFilter??.72
-    surfaceUniforms.uMaterial.value.fromArray(options?.waterSpray??[.42,.664,.948,1.48])
+    surfaceUniforms.uMaterial.value.fromArray(options?.waterSpray??[.34,.891,.982,1.51])
     surfaceUniforms.uWorld.value.copy(camera.matrixWorld)
     for(const target of renders){
       target.setSize(sw,sh)
@@ -342,27 +358,34 @@ export function waterline(stream,clips,materials){
       renderer.setClearColor(bg,alpha)
     }
  }
- return {draw,prewarm(renderer,camera){
-   const e=emitters[0],tape=clips?.[0]
-   if(e&&tape){
-    const prevA=e.a.visible,prevB=e.b.visible
-    const prevStart=e.g.drawRange.start,prevCount=e.g.drawRange.count
-    try{
-     if(!e.g.attributes.position){
-      e.g.setAttribute('position',tape.position)
-      e.g.setAttribute('delta',tape.velocity)
-      e.g.setAttribute('tag',tape.tag)
-     }
-     e.g.setDrawRange(0,1)
-     e.a.visible=e.b.visible=true
+ return {draw,async prewarm(renderer,camera){
+   // compile() only prepares shaders. A first step or strike used to
+   // upload an entire 120 Hz track (up to 8.5 MB) in the combat frame.
+   // Draw one invisible point per shared track on the loader's HDR target.
+   // Keep emitter geometry and its last active impact untouched on rewarm.
+   const saved=emitters.map(({a,b,g})=>[a.visible,b.visible,g.attributes,g.drawRange])
+   try{
      uniforms.uSize.value.set(2,2)
      uniforms.uWaterSize.value.set(2,2)
-     renderer.compile(surface,camera)
-     renderer.compile(mass,camera)
-    }finally{
-     e.a.visible=prevA;e.b.visible=prevB
-     e.g.setDrawRange(prevStart,prevCount)
-    }
+     // Link before submitting any points. Keep only one upload in the
+     // driver's staging area while the loading animation continues.
+     await Promise.all([renderer.compileAsync(surface,camera),renderer.compileAsync(mass,camera)])
+     for(const {a,b} of emitters)a.visible=b.visible=false
+     for(const [i,{a,b,g}] of emitters.entries()){
+       const tape=clips?.[i]
+       if(!tape)continue
+       a.visible=b.visible=true
+       g.attributes={position:tape.position,delta:tape.velocity,tag:tape.tag}
+       g.drawRange={start:0,count:1}
+       renderer.render(surface,camera)
+       renderer.render(mass,camera)
+       a.visible=b.visible=false
+       await waitForGPU(renderer)
+     }
+   }finally{
+     for(const [i,{a,b,g}] of emitters.entries()){
+       [a.visible,b.visible,g.attributes,g.drawRange]=saved[i]
+     }
    }
    filter.tFront.value=depth.texture
    renderer.compile(blur,camera)

@@ -1,11 +1,13 @@
-import {WebGLRenderer} from 'three'
 import {interludes} from './story.mjs'
 import {smooth} from './math.mjs'
+import {asset} from '../work/story-cinematics/src/assets.mjs'
 
 // This side of the cut owns playback and the return to the game. Each
 // optional module owns its sequence and audio. See CINEMATICS.md.
 const sources=import.meta.glob('../../cinema/journey/*.{js,mjs}')
-const library={opening:()=>import('../work/story-cinematics/src/sequence.mjs').then(m=>m.sequence('opening',true))}
+const library={opening:()=>import('../work/story-cinematics/src/sequence.mjs').then(m=>({
+  ...m.sequence('opening',true),battleStart:58.12,battleRise:58.88
+}))}
 for(const [file,load] of Object.entries(sources))library[file.split('/').pop().split('.')[0]]=load
 
 let theatrePromise=null
@@ -13,7 +15,24 @@ export function loadTheatre(){
   return theatrePromise??=import('../work/story-cinematics/src/sequence.mjs').then(m=>m.library)
 }
 
-export function filmPlayer(parent,options,finished){
+async function chapter(id){
+  return (await loadTheatre()).find(f=>f.id===id)
+}
+// These edits keep the picture and lip sync of The Wheel. Each has its
+// own sound mix starting at zero so a cut never clips a word or a note.
+async function wheelExcerpt(id,from,end,battleStart,battleRise){
+  const m=await chapter('rim')
+  return {...m,id,pictureOffset:from,duration:end-from,battleStart,battleRise,
+    mixFor:()=>asset(id+'Game.m4a'),
+    fade:t=>smooth(t,from,from+.16)*(1-smooth(t,end-.26,end))}
+}
+library.wreck=()=>wheelExcerpt('wreck',0,20.02,17.58,18.37)
+library.disarm=()=>wheelExcerpt('disarm',20.02,28.92,3.14,7.46)
+library.stand=()=>chapter('stand')
+// The stand already shows the attempt to rise. Use the continuous edit.
+library.lament=()=>chapter('lament')
+
+export function filmPlayer(parent,options,finished,stageReturn,pauseScore){
   const el=document.createElement('section')
   el.id='film'
   el.hidden=true
@@ -56,6 +75,7 @@ export function filmPlayer(parent,options,finished){
     })
   }
 
+  let WebGLRenderer
   function getRenderer(){
     if(sharedRenderer&&!sharedRenderer.getContext()?.isContextLost?.())return sharedRenderer
     sharedRenderer?.dispose()
@@ -83,6 +103,10 @@ export function filmPlayer(parent,options,finished){
   el.addEventListener('pointerdown',wakeControls,{passive:true})
 
   function release(c){
+    if(c.released)return
+    c.released=true
+    // A paired chapter may still be decoding when the player exits.
+    c.following?.then(item=>item?.shot.dispose?.())
     clearTimeout(idleTimer)
     if(c.sound){
       c.sound.pause()
@@ -92,6 +116,7 @@ export function filmPlayer(parent,options,finished){
     }
     c.shot?.dispose?.()
     if(sharedRenderer){
+      sharedRenderer.renderLists.dispose()
       try{sharedRenderer.setSize(1,1,false)}catch{}
     }
     c.shot=c.sound=c.onError=null
@@ -102,13 +127,14 @@ export function filmPlayer(parent,options,finished){
       curtain.hidden=true;curtain.classList.remove('lift')
       return
     }
+    // A hidden element starts its animation on display. Never force
+    // layout of the whole HUD on the first playable frame.
     curtain.hidden=false
-    curtain.classList.remove('lift')
-    void curtain.offsetWidth
     curtain.classList.add('lift')
     curtainTimer=setTimeout(()=>{curtain.hidden=true;curtain.classList.remove('lift')},460)
   }
   function clear(){
+    if(current?.paused&&current.mod?.battleStart!=null)pauseScore?.(false)
     if(current)release(current)
     current=null;el.hidden=true;el.classList.remove('quiet','paused')
     chapterTag.hidden=true
@@ -130,9 +156,11 @@ export function filmPlayer(parent,options,finished){
       return
     }
     const {token}=c.film
+    const following=c.following
+    c.following=null
     clear()
-    finished(token,skipped)
-    revealBattlefield()
+    finished(token,skipped,following)
+    if(!current)revealBattlefield()
   }
   function volume(){
     if(current?.sound)current.sound.volume=options.muted?0:(options.volume??1)
@@ -149,6 +177,7 @@ export function filmPlayer(parent,options,finished){
     if(!current)return
     const c=current
     c.paused=force??!c.paused
+    if(c.mod?.battleStart!=null)pauseScore?.(c.paused)
     el.classList.toggle('paused',c.paused)
     pauseButton.textContent=c.paused?'Resume':'Pause'
     if(c.paused){
@@ -172,11 +201,12 @@ export function filmPlayer(parent,options,finished){
     const renderer=getRenderer()
     const w=Math.min(2160,Math.max(2,Math.round(canvas.clientWidth*devicePixelRatio)))
     if(canvas.width!==w)renderer.setSize(w,Math.round(w*9/16),false)
-    shot.pose(at)
+    const time=at+(mod.pictureOffset??mod.offset??0)
+    shot.pose(time)
     renderer.render(shot.scene,shot.camera)
-    canvas.style.opacity=mod.fade?.(at)??1
-    title.style.opacity=mod.title?.(at)??0
-    const words=options.subtitles!==false?mod.cueAt?.(at)?.line:''
+    canvas.style.opacity=mod.fade?.(time)??1
+    title.style.opacity=mod.title?.(time)??0
+    const words=options.subtitles!==false?mod.cueAt?.(time)?.line:''
     line.hidden=!words
     line.textContent=words??''
   }
@@ -199,13 +229,15 @@ export function filmPlayer(parent,options,finished){
       if(c!==current||!c.pending){shot.dispose?.();return}
       c.shot=shot;c.mod=mod;c.duration=mod.duration
       if(!Number.isFinite(c.duration)||c.duration<=0)throw Error('Missing film duration')
+      WebGLRenderer??=(await import('three')).WebGLRenderer
+      if(current!==c||!c.pending)return
       getRenderer()
       const src=mod.mixFor?.()??mod.audio
       if(src){
         ++unlockToken
         sharedAudio.muted=false
         sharedAudio.src=src
-        sharedAudio.currentTime=0
+        sharedAudio.currentTime=c.mod.offset??0
         c.sound=sharedAudio
         c.onError=()=>{c.failed=true}
         c.sound.addEventListener('error',c.onError,{once:true})
@@ -240,7 +272,11 @@ export function filmPlayer(parent,options,finished){
     theatreDone=onDone
     await startModule(first,{queue,skipSteps:true})
   }
-  async function play(film){
+  async function prepareChapter(id){
+    const mod=await library[id]()
+    return {mod,shot:await (mod.createSequence??mod.createOpening)()}
+  }
+  async function play(film,following){
     clear()
     theatreDone=null
     const c=current={film,at:0,wait:0,stall:0,pending:true,paused:false}
@@ -257,19 +293,19 @@ export function filmPlayer(parent,options,finished){
     const load=library[film.id]
     if(!load){fallback(c);return}
     try{
-      const m=await load()
-      if(c!==current||!c.pending)return
-      const shot=await (m.createSequence??m.createOpening)()
+      const {mod:m,shot}=(following&&await following) || await prepareChapter(film.id)
       if(c!==current||!c.pending){shot.dispose?.();return}
       c.shot=shot;c.mod=m;c.duration=m.duration
       if(!Number.isFinite(c.duration)||c.duration<=0)throw Error('Missing film duration')
+      WebGLRenderer??=(await import('three')).WebGLRenderer
+      if(current!==c||!c.pending)return
       getRenderer()
       const src=m.mixFor?.()??m.audio
       if(src){
         ++unlockToken
         sharedAudio.muted=false
         sharedAudio.src=src
-        sharedAudio.currentTime=0
+        sharedAudio.currentTime=c.mod.offset??0
         c.sound=sharedAudio
         c.onError=()=>{c.failed=true}
         c.sound.addEventListener('error',c.onError,{once:true})
@@ -289,7 +325,8 @@ export function filmPlayer(parent,options,finished){
   }
   function update(dt){
     const c=current
-    if(!c||c.paused)return
+    if(!c||c.paused||c.returning)return
+    if(c.prepared){finish(false);return}
     if(c.pending){
       if((c.wait+=dt)>15)c.theatre?finish(true):fallback(c)
       return
@@ -299,15 +336,32 @@ export function filmPlayer(parent,options,finished){
       card.style.opacity=smooth(c.at,.036,.314)*(1-smooth(c.at,c.duration-.326,c.duration))
     }else{
       if(c.sound&&!c.failed){
-        const t=c.sound.currentTime
+        const t=Math.max(0,c.sound.currentTime-(c.mod.offset??0))
         c.stall=Math.abs(t-c.at)<.0001?c.stall+dt:0
         c.at=c.sound.ended?c.duration:t
         if(c.stall>4){c.sound.pause();c.failed=true}
       }else c.at+=dt
       try{draw(c)}
       catch(err){console.warn('Cinematic interrupted',err);c.theatre?finish(true):fallback(c);return}
+      // Decode only the second half of a paired cut, during the quiet
+      // close-up. Leave the shared canvas and audio on the current shot.
+      const next=c.film.rest?.[0]
+      if(next&&!c.following&&library[next]&&c.duration-c.at<5){
+        c.following=prepareChapter(next).catch(()=>null)
+      }
     }
-    if(c.at>=c.duration)finish(false)
+    if(c.at>=c.duration){
+      if(!stageReturn||c.theatre||!c.film.next||c.film.rest.length){finish(false);return}
+      // Release the movie on its final black frame. Its texture disposal,
+      // audio teardown and canvas resize can otherwise stall the first
+      // playable frame, even when the field GPU fence has already passed.
+      c.returning=true
+      stage.hidden=card.hidden=true
+      release(c)
+      stageReturn(c.film).catch(err=>console.warn('Field preparation interrupted',err)).finally(()=>{
+        if(current===c){c.returning=false;c.prepared=true}
+      })
+    }
   }
   function dispose(){
     clear()

@@ -20,8 +20,12 @@ for(let z=0;z<nz;z++)for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)for(let c=0;c<4;c
  assert.equal(read(x,y,z,c),sh[4*(x+nx*(y+ny*z))+c])
 }
 let source
-const renderer={copyTextureToTexture(src,dst,range,start){
-  assert.equal(dst,atlas)
+const initialized=new Set()
+const renderer={initTexture(tex){initialized.add(tex)},copyTextureToTexture(src,dst,range,start){
+  assert(initialized.has(dst))
+  assert.equal(dst,u.uProbeVolume.value)
+  assert.notEqual(dst,previous)
+  previous=dst
   assert.equal(range,null)
   assert.deepEqual(start.toArray(),[66,0,0])
   assert.equal(src.image.width+start.x,w)
@@ -38,7 +42,10 @@ mesh.name='GoWShieldMesh_1'
 mesh.position.set(-.73,1,.13)
 player.add(mesh)
 const before=data.slice(0,w*h*(nz+64)*4)
-const cells=voxelLight(renderer,stage,{sharedUniforms:u})
+let previous=atlas
+const cells=await voxelLight(renderer,stage,{sharedUniforms:u})
+assert.equal(initialized.size,2)
+assert(initialized.has(atlas))
 const f=T.DataUtils.fromHalfFloat
 const contact=Array.from({length:3},(_,c)=>f(read(33,6,d-33,c)))
 assert(contact[0]<.14&&contact[1]>.78&&contact[2]>.98)

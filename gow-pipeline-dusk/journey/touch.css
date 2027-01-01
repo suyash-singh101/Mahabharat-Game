@@ -6,7 +6,7 @@
 .touch .stick:before{content:'';inset:0;border:1px solid #ffe9c288;box-shadow:0 0 15px #15060266,inset 0 0 22px #14060096;background:#1c100d41;border-radius:50%}
 .touch .stick div{height:1px;width:84%;background:linear-gradient(90deg,#fff6d579,transparent,#fff6d579)}
 .touch .stick div+div{transform:rotate(90deg)}
-.touch .stick span{font-size:10px;color:#ffedc5}
+.touch .stick span{width:6px;height:6px;background:#ffedc5;transform:rotate(45deg)}
 .touch .stick i{width:33%;height:33%;border:1.4px solid #fff4d4b8;background:#e3bc7459;border-radius:50%;box-shadow:0 0 12px #08040654}
 .touch .thumb{right:max(2.8vw,env(safe-area-inset-right));width:calc(var(--size)*3.46);height:calc(var(--size)*3.15)}
 .touch button{display:grid;place-items:center;position:absolute;width:var(--size);height:var(--size);font:670 10px var(--text);padding:0;touch-action:none;pointer-events:auto;border:1px solid #ffeabc99;border-radius:50%;box-shadow:0 0 12px #19090446;backdrop-filter:blur(3px);background:radial-gradient(#392318a1,#140b0973);color:#fff7e1;text-shadow:0 1px 4px #150701bf}
@@ -17,6 +17,7 @@
 .touch [data-press=guard]{right:47%;bottom:34%}
 .touch [data-press=heavy]{right:8%;bottom:43%}
 .touch [data-press=dodge]{right:60%;bottom:0}
+.touch [data-press=spear]{right:69%;bottom:74%;background:#8c5710bd}
 .touch [data-press=finish]{right:36%;bottom:69%;background:#902e12ce}
 .touch [data-press=target]{right:81%;bottom:43%;transform:scale(.91)}
 .touch [data-press=burst]{width:var(--r);height:var(--r);top:calc(14vh + .5em);left:var(--edge);background:transparent;border-color:transparent;backdrop-filter:none}

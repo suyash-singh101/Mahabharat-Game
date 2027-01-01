@@ -185,7 +185,7 @@ export function exposureBlur(w,h){
   }
   return image.texture
  }
- return {render,resize,dispose(){
+ return {render,resize,hdrMaterials:stages,dispose(){
   for(const resource of [reduction,dominant,image,quad.geometry,...stages])resource.dispose()
  }}
 }

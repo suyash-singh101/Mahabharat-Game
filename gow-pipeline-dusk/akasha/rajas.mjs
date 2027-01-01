@@ -1,3 +1,4 @@
+import {gameBytes} from '../delivery/client.mjs'
 // A cloud of resuspended soil has thickness. Integrate each world-space
 // wake up to the actual opaque surface, including in a tilted photo lens.
 import * as T from 'three'
@@ -7,9 +8,7 @@ import {cloudLight} from './shelf.mjs'
 export const lifetime=63/36,slots=24
 export async function siltCache(){
  const url=T.DefaultLoadingManager.resolveURL('/gow-pipeline-dusk/assets/Akasha/Rajas.bin')
- const r=await fetch(url)
- if(!r.ok)throw Error('Missing airborne soil cache '+r.status)
- const data=new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+ const data=new Uint8Array(await gameBytes(url,true))
  if(data.length!==256*320*56)throw Error('Incomplete airborne soil cache')
  const t=new T.Data3DTexture(data,256,320,56)
  t.format=T.RedFormat
@@ -195,11 +194,19 @@ export function siltPass(spray,bindings,air,depth){
    renderer.render(scene,camera)
   },
   prewarm(renderer,camera){
-   const prevCount=geom.instanceCount
-   geom.instanceCount=1
-   uniforms.uLens.value=camera.projectionMatrix
-   renderer.compile(scene,camera)
-   geom.instanceCount=prevCount
+   // compile() leaves both the 3D density field and the instance buffers
+   // unbound until the first impact. Bind them on the loader's HDR target
+   // without evaluating any fragments or adding a cloud to the simulation.
+   const count=geom.instanceCount,lens=uniforms.uLens.value
+   try{
+    geom.instanceCount=0
+    uniforms.uLens.value=camera.projectionMatrix
+    wet.needsUpdate=true
+    renderer.render(scene,camera)
+   }finally{
+    geom.instanceCount=count
+    uniforms.uLens.value=lens
+   }
   },
   dispose(){mat.dispose();geom.dispose();wet.dispose()}
  }

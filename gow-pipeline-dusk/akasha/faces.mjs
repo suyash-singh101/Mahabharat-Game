@@ -1,3 +1,4 @@
+import {yieldTask} from './loading.mjs'
 import * as T from 'three'
 import {beard} from './beard.mjs'
 import {skin,eye} from '../native-rig/portrait.js'
@@ -9,7 +10,7 @@ const {clamp,smoothstep}=T.MathUtils
 const {atan2,cos,sin,exp,abs,max}=Math
 const V=(...a)=>new T.Vector3(...a)
 
-function cast(id,unit,source,bridge,resources){
+async function cast(id,unit,source,bridge,resources){
  const socket=placement(id)
  unit.node('Head').add(socket)
  const head=new T.Mesh(sculpt(source.face,id),source.face.material)
@@ -40,8 +41,10 @@ function cast(id,unit,source,bridge,resources){
  const brow=source.brows.clone()
  socket.add(brow)
  browGroom(brow,resources,head)
+ await yieldTask()
  waterFilm(socket,resources)
- lashes(socket,resources)
+ await lashes(socket,resources)
+ await yieldTask()
  beard(head,socket,resources,id)
  const expressions=[head,...hardware].filter(o=>o.morphTargetDictionary)
  const q=new T.Quaternion(),angles=new T.Euler(0,0,0,'YXZ')
@@ -77,7 +80,29 @@ function cast(id,unit,source,bridge,resources){
  return {unit,socket,play}
 }
 
-export function muster(fight,bridge,resources,mounted=[]){
+// Undo native-rig/build.py's 180° turn, scale and bind offset on a
+// private copy. This recovers the same 19,334 vertices and all eleven
+// expression shapes in the portrait frame (see neck.mjs, portraitBind).
+// Eyes, mouth and brows already use that frame on the shared socket.
+export function portraitSource(geometry){
+ const g=geometry.clone()
+ function restore(a,position,delta=false){
+   const v=a.array,scale=position?1/1.085:1
+   const y=position&&!delta?.111765703:0,z=position&&!delta?.010651681:0
+   for(let i=0;i<v.length;i+=3){
+     v[i]=-v[i]*scale
+     v[i+1]=(v[i+1]-y)*scale
+     v[i+2]=(-v[i+2]-z)*scale
+   }
+ }
+ for(const name of ['position','normal']){
+   restore(g.attributes[name],name==='position')
+   for(const attr of g.morphAttributes[name]??[])restore(attr,name==='position',true)
+ }
+ return g
+}
+
+export async function muster(fight,bridge,resources,mounted=[],portrait=null){
  const source={eyes:[],mouth:[]}
  fight.hero.model.traverse(o=>{
   const tag=o.userData.portraitPiece
@@ -85,8 +110,25 @@ export function muster(fight,bridge,resources,mounted=[]){
   if(tag==='eye')source.eyes.push(o)
   if(tag==='oral'||tag==='cavity')source.mouth.push(o)
  })
- const company=[...fight.unit,...fight.foes.slice(0,4)].map((f,id)=>cast(id,f,source,bridge,resources))
- function board(id,unit){
+ if(portrait){
+   const {material,morphTargetDictionary}=source.face
+   source.face={geometry:portrait,material,morphTargetDictionary}
+   // The native mouth shader follows the player's lips. The other
+   // faces need their own dark enamel, independent of that uniform.
+   source.mouth=source.mouth.map(piece=>{
+     if(piece.userData.portraitPiece!=='oral')return piece
+     const tooth=piece.clone()
+     tooth.material=new T.MeshBasicMaterial({map:piece.material.map,color:new T.Color(.145,.119,.096),vertexColors:true})
+     resources.remember(tooth.material)
+     return tooth
+   })
+ }
+ const company=[]
+ for(const f of [...fight.unit,...fight.foes.slice(0,4)]){
+   await yieldTask()
+   company.push(await cast(company.length,f,source,bridge,resources))
+ }
+ async function board(id,unit){
    if(id>=7){
      const body=unit.node('Sumitra_Body')
      const g=body.geometry=body.geometry.clone(),p=g.attributes.position
@@ -94,11 +136,11 @@ export function muster(fight,bridge,resources,mounted=[]){
      // neck and nape, sharing the turban reference with the original rig.
      g.setIndex(Array.from(g.index.array).filter(i=>p.getY(i)<.5))
    }
-   const seat=cast(id,unit,source,bridge,resources)
+   const seat=await cast(id,unit,source,bridge,resources)
    seat.rider=true
    company.push(seat)
  }
- for(const [id,unit] of mounted)board(id,unit)
+ for(const [id,unit] of mounted){await yieldTask();await board(id,unit)}
  const horizon=V(),aim=V()
  const eyes=new Map()
  function update(t,actor){

@@ -58,9 +58,10 @@ for(const [inputs,last] of [
   assert.equal(g.s.total,1)
   until(g,x=>x.total===2)
   assert.equal(g.s.action.id,'return')
+  assert.equal(g.s.stamina,84,'two opening cuts')
   tap(g,'dodge')
   until(g,x=>x.action==='dodge')
-  assert.equal(g.s.stamina,84)
+  assert.equal(g.s.stamina,68,'dodge after two cuts')
   assert.equal(g.s.total,2)
 }
 
@@ -107,7 +108,7 @@ for(const [inputs,last] of [
   tap(g,"dodge")
   g.tick(.52)
   tap(g,'light')
-  const events=g.tick(.3)
+  const events=g.tick(g.s.action.stroke.hit+.05)
   assert(events.some(e=>e.type==='miss'))
   assert.equal(g.s.total,0)
   assert.equal(g.s.life,g.s.boss.life)

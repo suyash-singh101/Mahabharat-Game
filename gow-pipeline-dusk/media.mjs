@@ -20,6 +20,6 @@ export const battleMedia={
   Foley:[dusk+'assets/Foley.m4a'],
 }
 // Existing Charge assets are already copied by Vite's public directory.
-export const chariotMedia=['elephant_ultra.glb','chariot_kaurava.glb','warhorse_bay.glb',
+export const chariotMedia=['elephant_ultra.glb','warhorse_bay.glb',
  'sumitra_ultra.glb','sumitra_body_orm.ktx2','sumitra_body_bump.ktx2'].map(name=>'/charge-ultra/models/'+name)
 export const combatSounds=soundNames.map(name=>'/combat/'+fileFor(name))

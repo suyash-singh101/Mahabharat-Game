@@ -1,22 +1,23 @@
-import {scenes, sceneById, settings} from './story.mjs'
+import {scenes, sceneById, settings, checkpointId} from './story.mjs'
 import {clamp, mix, smooth, decay} from './math.mjs'
 import {beginRide, rideStep, road} from './ride.mjs'
 import {beginFight, fightStep} from './fight.mjs'
 import {blocking} from './blocking.mjs'
 import {closeQuarters,contestStep} from './clinch.mjs'
+import {lastEffort} from './duelist.mjs'
 import {challengeRate} from './royal.mjs'
 
 export const tick = 1 / 120
 const {min, max} = Math
-export const actions = ['light', 'heavy', 'guard', 'dodge', 'burst', 'finish']
-const valid = key => actions.includes(key) || ['forward','back','left','right','target'].includes(key)
+export const actions = ['light', 'heavy', 'guard', 'dodge', 'burst', 'finish', 'spear']
+const valid = key => actions.includes(key) || ['forward','back','left','right','target','lock','walk','run'].includes(key)
 
 function fresh() {
   return {
     film:null, mode:'title', state:'ready', time:0, elapsed:0, age:0, flow:0, freeze:0, rate:1, over:0,
     hero:{x:0, z:0, yaw:Math.PI, travel:0, vx:0, vz:0, walk:null}, cameraYaw:Math.PI,
     hp:100, stamina:100, charge:0, chain:0, recent:-100, spender:-20, immune:0,
-    serial:0, action:null, foe:null, men:[], targetUntil:0, rider:null, riders:[], hazards:[],
+    serial:0, action:null, foe:null, men:[], targetUntil:0, rider:null, riders:[], hazards:[], spears:[],
     meters:0, lane:0, speed:12.3, lean:0, mounted:true, bow:0, prompt:null, taken:{},
     message:null, line:null, stagger:0, danger:null, cleared:0, memory:null, impact:null, hurtAt:-20,
     stats:{hits:0, best:0, shots:0, parries:0, perfect:0, dodges:0, stuns:0, bursts:0, beats:0, retries:0},
@@ -25,8 +26,8 @@ function fresh() {
 
 // Input lifetimes, stamina and decisions live on the combat clock. Presentation
 // has a second clock so the camera, debris and sound move through an impact.
-export function campaign(options={}) {
-  const s = fresh(), pressed = new Set()
+export function campaign(options={},s={}) {
+  const pressed = new Set()
   let cutId=0, events=[], pending=null, carry=0, saved=null, axeX=0, axeY=0, checkpointAge=0
   const emit = (type, data={}) => events.push({type, at:s.elapsed, time:s.time, id:s.id, ...data})
   const note = (text, length=.94) => {s.message={text, until:s.time+length}}
@@ -37,8 +38,11 @@ export function campaign(options={}) {
       s.impact={at:s.elapsed, power, side}
     s.freeze=max(length,s.freeze)
   }
-  function spend(cost) {
-    if(s.stamina+.001<cost){ note('Catch your breath',.6); return false }
+  function spend(cost,advice='Catch your breath') {
+    if(s.stamina+.001<cost){
+      if(!s.message)note(advice,.76)
+      return false
+    }
     s.stamina=max(0,s.stamina-cost)
     s.spender=s.time
     return true
@@ -53,15 +57,22 @@ export function campaign(options={}) {
   function hurt(damage, source, guaranteed=false, point=null) {
     if(s.clearAt || s.mode!=='play' || (!guaranteed && s.immune>s.time))return false
     const before=s.hp
-    s.hp=max(0, s.hp-Math.round(damage*rules().hurt))
-    s.chain=0; s.immune=s.time+.52; s.hurtAt=s.time
-    if(!s.mounted && s.scene.kind==='fight'){
+    // Once the gada is moving, a light blow cannot stop it while he has the
+    // breath to follow through. He still pays for it, and unblockable or guaranteed hits break the swing as before.
+    const a=s.action
+    const poise=!!a?.form?.gada&&!a.closed&&!guaranteed&&damage<20&&s.stamina>30&&s.time-a.start>a.hit*.35
+    s.hp=max(0, s.hp-Math.round(damage*rules().hurt*(poise?.75:1)))
+    if(!poise)s.chain=0
+    s.immune=s.time+.52; s.hurtAt=s.time
+    if(!poise && !s.mounted && s.scene.kind==='fight'){
       s.action={id:'hurt',start:s.time,span:.34,clip:'0056',serial:++s.serial}
       s.previous=null
     }
-    shock(1.07,.066,-1)
+    if(poise&&s.hp)shock(.42,.03,-1)
+    else shock(1.07,.066,-1)
     emit('hurt',{source,damage:before-s.hp,point})
     if(!s.hp){
+      if(s.stand){lastEffort(ctx);return true}
       s.mode='loss'; s.state='lost'; s.over=0; s.action=null; s.danger=null
       clearInput(); emit('loss')
     }
@@ -91,6 +102,7 @@ export function campaign(options={}) {
     } else if(s.scene.kind==='fight'){
       const p=s.cart?.i===index?s.cart:s.men.find(o=>o.i===index)
       if(!p?.hp)return
+      if(p!==s.foe)s.canFinish=false
       s.foe=p; s.targetUntil=s.time+duration
     }
   }
@@ -126,7 +138,18 @@ export function campaign(options={}) {
       return
     }
     if(s.clearAt)return
+    if(key==='spear'&&!s.spears.length)return
+    if(s.mounted&&['heavy','burst','finish'].includes(key))return
+    if(s.scene.wardOnly&&!['guard','dodge'].includes(key))return
     if(key==='target'){cycle();return}
+    if(key==='lock'){
+      if((s.mounted?s.rider:s.foe)?.hp){
+        s.locked=!s.locked
+        s.targetUntil=s.locked?0:s.time
+        note(s.locked?'Target locked':'Auto target',.63)
+      }
+      return
+    }
     if(!actions.includes(key)||key==='finish'&&s.action?.id==='finish')return
     if(key==='burst' && s.charge<100){note('Build the sun with strikes and deflections');return}
     const defence=key==='guard'||key==='dodge'
@@ -136,7 +159,7 @@ export function campaign(options={}) {
     if(a?.id==='guard'&&s.mounted&&!defence)until=max(until,a.start+a.link+.035)
     if(a && !defence){
       const link=a.link??a.span
-      if(s.time-a.start>=max(.06,(a.hit??link)-.17))until=max(until,a.start+link+.03)
+      if(s.time-a.start>=(a.form?a.run+.155:max(.06,(a.hit??link)-.17)))until=max(until,a.start+link+.03)
     }
     pending={key,at:s.time,until,defence}
   }
@@ -159,17 +182,18 @@ export function campaign(options={}) {
     s.scene=scene; s.id=id; s.ring=scene.ring; s.weapon=scene.weapon
     s.mounted=s.weapon==='bow'; s.state=scene.kind==='scene'?'movie':'fighting'
     s.age=scene.startAt??0; s.clearAt=0; s.cleared=0; s.action=null; s.previous=null
-    s.foe=null; s.rider=null; s.hazards=[]; s.danger=null; s.targetUntil=0
+    s.foe=null; s.rider=null; s.hazards=[]; s.danger=null; s.targetUntil=0; s.locked=false
     const missed=Object.values(s.taken).some(q=>!q.good)
     s.prompt=null; s.early=null; s.taken={}; s.line=null; s.message=null; s.stamina=100
     s.counter=0; s.hurtAt=-20; s.immune=0; s.stagger=0; s.guardTime=-5; s.freeze=0
     s.startPose={...s.hero}
-    s.blocking=null;s.clinch=null;s.challenge=null;s.wave=null;s.contested=false;s.incoming=null;s.relief=[]
+    s.blocking=null;s.clinch=null;s.challenge=null;s.wave=null;s.contested=false;s.incoming=null;s.relief=[];s.stand=null
+    s.exertion=null;s.lastDraw=1
     s.entryLane=s.lane
     s.entryRoad=s.meters
-    s.cameraTurn=0; s.cart=null; s.lastLane=s.lane; s.shots=[]
+    s.cameraTurn=0; s.cart=null; s.lastLane=s.lane; s.shots=[]; s.spears=[]
     pending=null
-    if(!resume && scene.kind!=='scene' && !missed){
+    if(!resume && scene.kind!=='scene' && !scene.final && !missed){
       const relief=scene.ring<=4||options.difficulty==='story'?1:scene.ring===5?.691:scene.ring===6?.49:.298
       s.hp=clamp(s.hp+Math.round(rules().heal*relief),rules().floor,100)
     }
@@ -197,6 +221,7 @@ export function campaign(options={}) {
   function start(save=null,preview=null,opening=false) {
     clearInput(); carry=0; events=[]; saved=null
     resetState(); s.mode='play';checkpointAge=0
+    if(save)save={...save,id:checkpointId(save.id)}
     const validSave=save?.version===1 && sceneById[save.id]?.checkpoint &&
       [save.time,save.elapsed,save.meters,save.hp,save.charge,save.lane,save.hero?.x,save.hero?.z,save.hero?.yaw].every(Number.isFinite)
     if(validSave){
@@ -220,16 +245,20 @@ export function campaign(options={}) {
     start({...saved, stats:{...saved.stats,retries:count}, hp:max(90,saved.hp)})
   }
   function end(){
-    s.mode='end'; s.state='won'; s.over=0; clearInput(); emit('end')
+    s.mode='end'; s.state='fallen'; s.over=0; clearInput(); emit('end')
   }
   // Save at the start of the next playable moment before giving control to
   // the film. No animation time, combat clock or input crosses the cut.
-  function handoff(id,next){
+  function handoff(sequence,next){
+    const [id,...rest]=Array.isArray(sequence)?sequence:[sequence]
     const from=id==='opening'?null:s.id
     clearInput()
     if(next)enter(next,false,true)
+    playFilm(id,from,next,rest)
+  }
+  function playFilm(id,from,next,rest){
     s.mode='film';s.freeze=0; s.impact=null; s.rate=1
-    s.film=Object.freeze({id,from,next,token:++cutId})
+    s.film=Object.freeze({id,from,next,rest,token:++cutId})
     emit('film',{film:s.film})
     if(!options.interludes)finishFilm(cutId,true)
   }
@@ -239,7 +268,10 @@ export function campaign(options={}) {
     clearInput()
     s.mode='play';s.film=null
     emit('return',{film,skipped})
-    if(!film.next)end()
+    if(film.rest.length){
+      const [id,...rest]=film.rest
+      playFilm(id,film.from,film.next,rest)
+    }else if(!film.next)end()
     else{
       if(film.id==='opening'&&!skipped)s.prologue=true
       emit('scene',{resume:false})
@@ -376,7 +408,7 @@ export function campaign(options={}) {
     if(!holding)s.age+=dt
     if(pending && s.time>pending.until)pending=null
     if(s.time-s.recent>2.65)s.chain=0
-    if(s.time-s.spender>.58)s.stamina=min(100,s.stamina+dt*24)
+    if(!s.stand?.ending&&s.time-s.spender>.58)s.stamina=min(s.stand?84-39*s.stand.wear:100,s.stamina+dt*24)
     if(s.line && s.time>s.line.until)s.line=null
     if(s.message && s.time>s.message.until)s.message=null
     const line=scene.lines?.[s.lineIndex]

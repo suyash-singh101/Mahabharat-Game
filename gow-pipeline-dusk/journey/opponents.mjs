@@ -34,6 +34,9 @@ function bareArm(f){
  empty.setIndex(new T.BufferAttribute(keep.slice(0,n),1))
  empty.setDrawRange(0,n)
  empty.userData.noShield=true
+ // This topology first becomes visible on the shield-breaking hit.
+ // Expose its index to the loader while the soldier is still armed.
+ original.userData.unshieldedIndex=empty.index
  return enabled=>{o.geometry=enabled?empty:original}
 }
 

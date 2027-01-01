@@ -7,7 +7,7 @@ import {clamp,smooth,mix} from './math.mjs'
 const {min,max,PI,sin,cos}=Math
 import {landingSite,wheelSite,maceSite} from './blocking.mjs'
 export {landingSite,wheelSite,maceSite}
-export const wheelRest=turn(1.456,wheelSite.yaw,.14)
+export const wheelRest=turn(1.456,wheelSite.yaw)
 export const maceRest=turn(1.468,maceSite.yaw-1.367,0)
 
 // An object on a wrist is seated by its unmodified grip transform.

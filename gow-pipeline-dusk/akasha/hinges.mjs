@@ -1,6 +1,7 @@
 // The shoulder lames ride the clavicle, opening with the raised arm.
 // The humerus twists through a much larger angle than the outer plates.
 // Decouple those rotations without touching the pose used for contacts.
+import {indexedNormals} from './cloth-grid.mjs'
 import * as T from 'three'
 import {clearance} from './clearance.mjs'
 import {pauldrons} from './pauldrons.mjs'
@@ -85,7 +86,7 @@ export function hinges(model){
   if(!/^Kavacha_•_(kesari_silk|zari)$/.test(o.name))return
   const {position:p,skinIndex:j,skinWeight:w}=o.geometry.attributes
   for(let i=0;i<p.count;i++)fitSash(p,j,w,i)
-  o.geometry.computeVertexNormals()
+  indexedNormals(o.geometry)
   o.bind(skeleton,o.bindMatrix)
  })
  for(const mesh of retired)mesh.removeFromParent()

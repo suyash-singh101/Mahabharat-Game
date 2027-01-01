@@ -1,4 +1,4 @@
-import {Vector3} from 'three'
+import {BufferAttribute,Vector3} from 'three'
 
 // Separable B-spline sampling. There are four contributing knots on each
 // axis. Process them on the short control columns first, then interpolate
@@ -38,6 +38,17 @@ export function sampler(horizontal,vertical,width,height){
    for(let i=0;i<pitch;i++)positions[base+i]=wa*rows[a+i]+wb*rows[b+i]+wc*rows[c+i]+wd*rows[d+i]
   }
  }
+}
+
+// Forged pieces also have packed float attributes. Share the cloth
+// accumulator so making a large caparison doesn't block on several
+// million individual BufferAttribute getters during startup.
+export function indexedNormals(g){
+ const {position:p,normal:n}=g.attributes
+ const packed=a=>a?.itemSize===3&&!a.isInterleavedBufferAttribute&&!a.normalized&&a.array instanceof Float32Array
+ if(!g.index||!packed(p)||n&&!packed(n))return g.computeVertexNormals()
+ if(!n)g.setAttribute('normal',new BufferAttribute(new Float32Array(3*p.count),3))
+ clothNormals(g)
 }
 
 // Area-weighted normals with the same winding and vertex order as the GPU

@@ -18,6 +18,10 @@ The following Poly Haven assets were released under [CC0](https://polyhaven.com/
 
 - Charlotte Baglioni made [Chinese Hackberry Bark](https://polyhaven.com/a/chinese_hackberry_bark) and Dimitrios Savva made [Bark Blue gum](https://polyhaven.com/a/bark_bluegum). The game blends their surface measurements into a material for the procedural trees. The scans informed the appearance of the bark only.
 
+## Web delivery
+
+The production texture pipeline uses @jsquash/webp 1.5.0 and libwebp. The [WebP notices and license texts](../public/journey/WebP-licenses.txt) ship at `/journey/WebP-licenses.txt`.
+
 ## Visual references
 
 The design combines the Mahabharata with later examples of South Asian craftsmanship and observations of living animals. The costumes, weapons and tack are artistic interpretations. See the research and rendering notes for sources and comparisons.

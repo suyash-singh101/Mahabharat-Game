@@ -1,3 +1,4 @@
+import {gameModel} from './delivery/client.mjs'
 import {trunkSource,groveReturn} from './akasha/cortex.mjs'
 import {windbreak} from './akasha/grove.mjs'
 import {sites as pyres} from './akasha/agni.mjs'
@@ -98,7 +99,7 @@ function smoke(group,soil,sun,clock,maps){
 // Burned timber from two local material sets. Keep all piles in five shared draws.
 async function wrecks(group,soil,clock,sites,plant){
  const rand=seed(9934),load=new GLTFLoader()
- const [coals,rail]=await Promise.all(['Coals','Rail'].map(n=>load.loadAsync('/gow-pipeline-dusk/assets/Dusk/'+n+'.glb')))
+ const [coals,rail]=await Promise.all(['Coals','Rail'].map(n=>gameModel(load,'/gow-pipeline-dusk/assets/Dusk/'+n+'.glb')))
  const parts=[],boards=[]
  coals.scene.traverse(o=>{if(o.isMesh)parts.push(o)})
  rail.scene.traverse(o=>{if(o.isMesh)boards.push(o)})
@@ -202,7 +203,7 @@ export async function surround(root,soil,sunLight,plant=()=>{},bridge){
  if(!patra.isCompressedTexture)patra.flipY=false
  patra.anisotropy=8
  striae.wrapS=striae.wrapT=T.RepeatWrapping;striae.anisotropy=4
- windbreak(group,soil,sun,clock,textures.boughs,striae,plant,sunLight,patra,trunks,scan)
+ await windbreak(group,soil,sun,clock,textures.boughs,striae,plant,sunLight,patra,trunks,scan)
  if(bridge)group.traverse(o=>{
    if(o.material?.isMeshStandardMaterial)bridge.injectGI(groveReturn(o.material),{rimSpec:.021,bounceBoost:.962})
  })

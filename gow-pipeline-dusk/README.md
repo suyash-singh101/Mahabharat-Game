@@ -1,18 +1,16 @@
 # Chakravyuha · Kurukshetra at dusk
 
-[Play Abhimanyu’s campaign](http://127.0.0.1:5177/) · [Campaign controls and tests](journey/README.md) · [Open the portable campaign](offline/journey/Chakravyuha.html)
+[Play Abhimanyu’s campaign](https://chakravyuha.suyashsingh.chatgpt.site/) · [Campaign controls and tests](journey/README.md) · [Local setup](../README.md#play-locally)
 
 This is the active game source. See the [project handoff](../README.md) for the current state and launch commands. The arena below runs independently of the campaign.
 
-[Play The Vanguard](offline/Bosses.html#4) · [Watch the slower light and heavy attacks in 1080p60](captures/Vanguard-Pace/Vanguard.mp4) · [Inspect the earlier enemy comparison](captures/Vanguard-Formation/index.html) · [See the rigs and frame times](native-rig/README.md)
+[Play The Vanguard](https://chakravyuha.suyashsingh.chatgpt.site/vanguard) · [Play the three boss fights](https://chakravyuha.suyashsingh.chatgpt.site/bosses) · [Controls and combos](#sword-and-shield) · [Rigs and frame times](native-rig/README.md)
 
-Press **4** at the challenge screen to fight three spearmen together. All four fights use the same controls and Abhimanyu rig. Tap **J** for one light strike or **L** for one heavy. Press again as the hit lands to keep attacking. Holding either button gives one strike. The film and spear drill keep their original actors.
+Press **4** at the challenge screen to fight three spearmen together. All four fights use the same controls and Abhimanyu rig. Left click or tap **J** for a light strike. Press **Ctrl** or **L** for a heavy strike. Press again as the hit lands to keep attacking. Holding either button gives one strike. The film and spear drill keep their original actors.
 
 The Vanguard soldiers wear their Kaurava armour and retain their Indian faces on three independently animated Einherjar bodies. Watch the second spearman lower his shoulder at the first deflection, then watch the captain lose his shield.
 
-[Play the three boss fights](offline/Bosses.html) · [Watch in 720p](captures/Bosses-720p.mp4) · [Watch in 1080p](captures/Bosses.mp4) · [Controls and combos](#sword-and-shield)
-
-[Open the offline viewer](offline/Preview.html) · [Watch the landscape cut](captures/Dusk.mp4) · [Watch the combat cut](captures/First-Ring.mp4) · [See the moving comparison](captures/Before-After.mp4)
+With the local assets installed, run `npm run build:bosses` from the project root to generate the offline arena and viewer.
 
 Open `offline/Bosses.html` directly in Chrome with WebGL2 enabled. Keep the files under `offline/` together. The viewer and fights run without a server or network connection. Use `npm run vanguard` to play the current arena from source.
 
@@ -31,16 +29,23 @@ Press **B** in the viewer to enter or leave the fights. Pick a challenger with *
 | --- | --- |
 | WASD or arrow keys | Move relative to the camera while facing your opponent. Hold a direction to aim a dodge. |
 | J or left click | Light cut. Tap again near contact for a return cut. |
-| L or right click | Heavy cleave. Heavy attacks and dodges cost stamina. |
+| Ctrl or L | Heavy cleave. Heavy attacks and dodges cost stamina. |
 | J J J | Thrust. Wait about a third of a second after the second hit before the last J for a low feint. |
 | J J L | Shield ram. Break the Captain's guard with one clean string. |
 | J L J or J L L | Rising cut into pursuit or an overhead blow. |
-| K | Tap at the gold flash to deflect. Hold to block at a stamina cost. Follow a deflect with J or L. |
-| Space | Dodge when the red prompt appears. Add a direction to steer. J or L counters from the flank. |
+| Right click or K | Tap at the gold flash to deflect. Hold to block at a stamina cost. Follow a deflect with J or L. |
+| Space | Dodge when the red prompt appears. Add a direction to steer. |
+| Shift | Hold while moving to run. |
+| Left Alt | Hold while moving to walk. |
+| Middle click | Lock on or release the lock in The Vanguard. Scroll or press Q to switch spearmen. |
 | U | Spend the full sun meter on Solar Arc. Vary strikes and time defenses to fill it. |
 | E | Finish a weakened opponent when the opening appears. |
 | P or Escape | Pause, review moves, switch camera shake, restart or exit. |
 | R, M, F | Reset a completed round, toggle sound, toggle fullscreen. |
+
+When **Finish** appears, left click, J or RB/R1 also finishes the exposed foe. With a full meter, hold Guard and tap Light. Use right click with left click, K with J or hold LB/L1 and tap RB/R1 for Solar Arc.
+
+On a controller, move with the left stick. Use RB/R1 to strike, RT/R2 for heavy, LB/L1 to deflect or guard and B/Circle to dodge or run. X/Square finishes a vulnerable opponent and Y/Triangle releases Solar Arc. In The Vanguard, press the right stick to lock on and flick it sideways to change opponents.
 
 Touch controls support simultaneous movement and attacks. The number at the bottom counts consecutive hits. The line beneath it shows how long the chain can continue. The thin bars under the health meters show stamina on the left and enemy guard on the right.
 
@@ -113,7 +118,7 @@ Chrome 159.0.8154.113, Apple M5 Pro, ANGLE Metal, WebGL2. Each foreground run ha
 | [Film, native first run](captures/film-1440-first-fps.json) | 2560 × 1440 | 990 | 59.94 | 16.8 ms | 1 at 33.4 ms |
 | [Film, native repeat](captures/film-fps.json) | 2560 × 1440 | 990 | 60.00 | 16.8 ms | 0 |
 
-Auto limits the internal pixel count to 2048 × 1152 at 16:9. Native renders the device pixel count, which can exceed the display’s logical resolution. The final viewer prepares the reverse and east-facing views behind the loading screen. It draws the opaque front rank before the ground to avoid shading hidden terrain. Before those changes the first east-facing cut had a 133 ms stall and native 1440p Film averaged 58.8 FPS. [Earlier timings](work/first-timing/)
+Auto targets 45 FPS and limits the output to 2048 × 1152 at 16:9. The renderer adjusts the scene resolution under sustained load and reconstructs the image at the output resolution. Native renders the device pixel count, which can exceed the display’s logical resolution. The final viewer prepares the reverse and east-facing views behind the loading screen. It draws the opaque front rank before the ground to avoid shading hidden terrain. Before those changes the first east-facing cut had a 133 ms stall and native 1440p Film averaged 58.8 FPS. [Earlier timings](work/first-timing/)
 
 These measurements predate the playable boss encounters and apply to the local test machine. Clouds drift through a precomputed light field with a fixed sun. Reflections sample a sky and ground capture made at startup. Moving actors do not reflect in other actors. The far soldiers and elephant crews still use repeated geometry, and deep zoom reveals the foliage cards.
 

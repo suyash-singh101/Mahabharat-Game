@@ -1,6 +1,7 @@
 import {vec,quat} from '../native-rig/anatomy.mjs'
 import {driver} from '../native-rig/driver.mjs'
 import {clamp} from './math.mjs'
+import {crossBlades} from './blade-clash.mjs'
 import {surface} from './cart.mjs'
 import {maceHead,wheelRadius} from './weapons.mjs'
 
@@ -89,7 +90,7 @@ export function contactModel(cast){
      hub.step(t,p=>p[0].setFromMatrixPosition(wheel.matrixWorld))
    }
    if(s.weapon==='mace')head.step(t,p=>transform(p,mace,[hammer]))
-   const ram=s.action?.id==='ram'||s.action?.pair&&t<s.action.pair.swap
+   const ram=s.action?.stroke?.motion==='ram'||s.action?.pair&&t<s.action.pair.swap
    weapon=s.weapon==='wheel'?rim:s.weapon==='mace'?head:ram?dhal:steel
    const {chest,crown,pelvis}=rig
    shell.length=0
@@ -163,6 +164,10 @@ export function contactModel(cast){
      return null
    }
    if(aim){
+     if(s.action.blade&&p.weapon==='sword'){
+       const bind=crossBlades(steel,u)
+       if(bind)return {...bind,guard:true}
+     }
      const stop=sphere(u.now,u.prior,u.r*p.scale,defence)
      if(stop)return stop
    }

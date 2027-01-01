@@ -428,6 +428,11 @@ export function createFroxelFog(renderer, camera, sunLight, initialFast = false)
 
   function horizon(handles) { Object.assign(u,handles);u.uHostShadow.value=1 }
   function plumes(fires){ u.hearth.value=fires }
-  return { get texture3D(){return active.air.texture}, dims, uniforms, illumination:u, update, dispose, horizon, plumes }
+  function prewarm(){
+    // This pass uses a single triangle without normals. The post-process
+    // quad would link a different set of WebGL programs.
+    return renderer.compileAsync(new THREE.Mesh(geometry,[active.scatter,...active.air.materials]),screenCamera)
+  }
+  return { prewarm, get texture3D(){return active.air.texture}, dims, uniforms, illumination:u, update, dispose, horizon, plumes }
 }
 

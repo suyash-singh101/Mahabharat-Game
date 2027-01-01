@@ -10,6 +10,7 @@ import {clearLens} from './sightlines.mjs'
 import {bindShot} from './clasp-shot.mjs'
 import {executionShot} from './finish-shot.mjs'
 import {fieldLens} from './field-lens.mjs'
+import {impulse} from '../akasha/combat-framing.mjs'
 import {meleeLens} from './melee-lens.mjs'
 import {archeryShot} from './archery-shot.mjs'
 
@@ -34,10 +35,10 @@ function blend(x,y,u){
     mix(x.fov,y.fov,u),mix(x.iris,y.iris,u),mix(x.zone,y.zone,u),
     x.subject.clone().lerp(y.subject,u),mix(x.roll,y.roll,u))
 }
-export function cinematography(world,cast,options){
+export function cinematography(world,cast,options,clear=clearLens(world)){
  const {camera,soil}=world
  const {hero}=cast
- const subject=vec(),clear=clearLens(world),melee=meleeLens(world,clear),field=fieldLens()
+ const subject=vec(),melee=meleeLens(world,clear),field=fieldLens()
  let lastId='',lastTime=-1,old=null,previous=null,yaw=0,origin=null,road=null,priorRoad=null
  // A blend across two moving scenes keeps the old composition in deck
  // coordinates. Otherwise the rider would travel eight metres through it.
@@ -120,6 +121,15 @@ export function cinematography(world,cast,options){
    origin.lerp(h,lag)
    const forward=direction(yaw)
    const narrow=max(0,1.43-camera.aspect)
+   if(s.scene.wardOnly){
+     // Look across the spokes from the shooting side. The high rain
+     // camera would hide the embedded arrows behind the edge of the rim.
+     const center=origin.clone().addScaledVector(forward,.52)
+     center.y+=1.26
+     const eye=center.clone().addScaledVector(direction(yaw+1.895),-3.44-.9*narrow)
+     eye.y=origin.y+1.42
+     return frame(eye,center,43+10*narrow,2.45,2.02)
+   }
    const a=s.action
    const club=s.weapon==='mace'||s.weapon==='wheel'
    const strike=a?.heavy?s.time-a.start-a.hit:-2
@@ -145,11 +155,30 @@ export function cinematography(world,cast,options){
    const hazard=s.hazards[0]
    if(hazard?.kind==='elephant'&&cast.raid?.field?.bull)
      return field.elephant(s,dt,hazard,action,h,cast.raid.field.bull.loc,narrow,options.steady)
-   field.volley(s,action,h,forward)
-   if(!s.scene.final||a?.id!=='finish')return action
-   const profile=hero.localToWorld(vec(-2.216,1.539,-.046))
-   const mark=cast.chest().lerp(cast.face(),.6)
-   return blend(action,frame(profile,mark,44.3+11*narrow,1.868,1.329),smooth(s.time-a.start,0,a.hit-.017))
+   field.volley(s,action,h,forward,options.steady)
+   return s.stand?.ending?lastEffort(s.stand.ending,h,plane,action):action
+ }
+ let lastStand,side
+ function lastEffort(end,h,plane,action){
+   // Follow the same shoulder round to his face, then make room for
+   // both weapons as he stands. Interpolating eye positions would cut
+   // through the fighter on the turn from the rear.
+   const t=end.age,left=end.length-t
+   const kneel=smooth(t,.028,options.steady?1.25:1.08)
+   const rise=1-smooth(left,.037,1.24)
+   const near=h.clone().lerp(plane,.467)
+   near.y=h.y+1.25
+   const face=cast.face(),shoulder=cast.chest().lerp(face,.363)
+   const target=action.target.clone().lerp(shoulder,kneel).lerp(near,rise)
+   const delta=action.eye.clone().sub(h)
+   const start=Math.atan2(delta.x,delta.z)
+   const axis=Math.atan2(plane.x-h.x,plane.z-h.z)
+   if(end!==lastStand){side=wrap(start-axis)<0?-1:1;lastStand=end}
+   const endYaw=axis+side*mix(options.steady?1.25:.68,1.785,rise)
+   const arm=mix(mix(hypot(delta.x,delta.z),1.607,kneel),3.678,rise)
+   const eye=h.clone().lerp(near,rise).addScaledVector(direction(start+wrap(endYaw-start)*kneel),arm)
+   eye.y=mix(mix(action.eye.y,face.y-.215,kneel),h.y+1.023,rise)
+   return frame(eye,target,mix(action.fov,39.8+5.6*rise,kneel),1.542,1.252,target)
  }
  // Across two waves the new target can arrive from behind. Carry the
  // previous bearing forward around the fighter instead of cutting a
@@ -180,31 +209,33 @@ export function cinematography(world,cast,options){
    lastTime=s.time
    const goal=s.mounted?rail(s):s.id==='disarm'||s.id==='splinter'?lossShot(camera,cast,frame,s):
      s.id==='fall'?lastShot(camera,cast,frame,blend,s):clear.fit(combat(s,dt),hero.position,dt,snap||s.age<dt)
-   const u=smooth(s.age,0,s.id==='fall'?.255:s.scene.kind==='fight'?.52:.69)
+   const u=smooth(s.age,0,s.id==='fall'?.255:s.scene.kind==='fight'?.52:s.id==='splinter'?1.19:.69)
    road=s.mounted&&s.id!=='title'?{p:world.prince.cart.position.clone(),yaw:cast.road.yaw}:null
-   const shot=previous&&u<1?s.scene.kind==='fight'?changeGuard(previous,goal,u):
+   const orbit=s.scene.kind==='fight'||s.id==='splinter'
+   const shot=previous&&u<1?orbit?changeGuard(previous,goal,u):
      blend(transport(previous,priorRoad,road),goal,u):goal
    if(s.scene.kind==='fight'){
      clear.skirt(shot,hero.position,dt,snap||!old)
-     if(!s.clinch&&!s.action?.pair?.focus)clear.compose(shot,hero.position,camera.aspect)
+     if(!s.clinch&&!s.stand?.ending&&!s.action?.pair?.focus)clear.compose(shot,hero.position,camera.aspect)
      clear.settle(shot,hero.position,dt,snap||!old||changed||!!s.clinch,options.steady)
    }
    old=shot
    const hit=s.elapsed-(s.impact?.at??-5)
    const proximity=clamp(shot.eye.distanceTo(shot.subject)*.407,.17,1)
-   const power=options.steady?0:proximity*(s.impact?.power||0)*Math.exp(-hit*14.9)
+   const jolt=options.steady?0:proximity*impulse(hit,s.impact?.power)
    const dir=shot.target.clone().sub(shot.eye).normalize()
    const right=dir.clone().cross(vertical).normalize()
-   camera.position.copy(shot.eye).addScaledVector(dir,power*.123)
-   camera.position.addScaledVector(right,power*.07*cos(hit*105)*(s.impact?.side||1))
-   camera.position.y+=power*.048*sin(hit*87)
-   subject.copy(shot.target).addScaledVector(right,power*.04*sin(hit*55))
+   camera.position.copy(shot.eye).addScaledVector(dir,jolt*.64)
+   camera.position.addScaledVector(right,jolt*(s.impact?.side||1))
+   camera.position.y+=jolt*.614
+   subject.copy(shot.target)
+   subject.y+=jolt*.17
    // Protect the horizontal composition of a paired action. The close
    // portrait at the beginning still takes advantage of the tall frame.
    let fit=1
    if(camera.aspect<(s.clinch?1.458:1.19)){
      const stage=s.scene.kind==='scene'
-     const paired=s.id==='boarding'||s.clinch||s.action?.pair
+     const paired=s.id==='boarding'||s.clinch||s.stand?.ending||s.action?.pair
      const heroOnly=s.id==='charge'?1-smooth(s.age,1.31,2.32):0
      const fill=s.clinch?1.458:paired?1.177:stage?.876:s.net&&s.mounted?.84:s.mounted?.652:.571
      const width=max(1,fill/camera.aspect)
@@ -212,7 +243,7 @@ export function cinematography(world,cast,options){
    }
    camera.fov=fit===1?shot.fov:min(109,360/PI*Math.atan(Math.tan(PI/360*shot.fov)*fit))
    camera.lookAt(subject)
-   camera.rotateZ(shot.roll+.017*power*sin(hit*57))
+   camera.rotateZ(shot.roll+.183*jolt*(s.impact?.side||1))
    camera.userData.subject=camera.position.distanceTo(shot.subject)
    camera.userData.iris=shot.iris
    camera.userData.zone=shot.zone

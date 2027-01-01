@@ -2,11 +2,12 @@
 // centres against the footprint of an upraised dhal and a tilted spear,
 // and against the actual route of the chariot, tree boles and campfires.
 // Once fitted they stay in place for every camera and every encounter.
+import {grove} from './woods.mjs'
 import {sites} from './hearths.mjs'
 const {cos,sin,hypot,abs,min,max,atan2}=Math
-export const flankBull=[10.92,-7.84,-.91]
+export const flankBull=[19.72,-17.16,-.91]
 const stand=[
- [-12.12,-5.77,1.23],[14.62,-4.36,1.47],[-24.47,-11,1.26],[-27,-18.26,2.65],
+ [...grove[0].slice(0,2),1.23],[...grove[1].slice(0,2),1.47],[-24.47,-11,1.26],[-27,-18.26,2.65],
  [28,-19.3,2.36],[9.81,-37.81,1.28],[24.54,-19.92,1.17],[-25.62,-16.93,1.03]
 ]
 const cache=[]
@@ -31,11 +32,11 @@ export function flank(index,side){
    }
  }
  const fan=(a,r)=>[side*r*sin(a),-r*cos(a)]
- const shape=index?[17,19,19,19,19]:[7,7,6,6]
- const lo=index?.199:.359
+ const shape=index?[17,19,19,19,19]:[13,13]
+ const lo=index?.199:.337
  let k=0
  for(const [row,n] of shape.entries()){
-   const r=index?28.29+1.405*row:12.17+1.387*row
+   const r=index?28.29+1.405*row:16.922+1.233*row
    const gap=index?1.257:1.143
    const start=lo+((row%2)*.45-.156*row)*gap/r
    for(let i=0;i<n;i++){
@@ -49,13 +50,13 @@ export function flank(index,side){
    }
  }
  const points=index?[[.204,30.36],[.33,34.26],[.515,31.31],[.703,34.7],[.892,30.41]]:
-                        [[.356,14.541],[.518,17.42],[.796,16.41]]
+                        [[.318,16.627],[.568,17.606],[.943,17.48]]
  for(const [a,r] of points){
    const [x,z]=fan(a,r)
    standards.push(place(x,z,0,.153))
  }
  const posts=[...wall,...standards],all=[...posts,...ground]
- const near=index?24.91:11.87,far=index?36.19:17.638
+ const near=index?24.91:16.65,far=index?36.19:18.219
  const pairs=[]
  for(let i=0;i<posts.length;i++)for(let j=i+1;j<all.length;j++){
    const a=all[i],b=all[j]
@@ -81,7 +82,7 @@ export function flank(index,side){
    return req
  }
  let worst
- for(let it=0;it<214;it++){
+ for(let it=0;it<355;it++){
   for(const p of posts){
    const k=.037*max(0,1-it/136)
    p.x+=(p.x0-p.x)*k;p.z+=(p.z0-p.z)*k
@@ -93,6 +94,7 @@ export function flank(index,side){
   }
   worst=0
   for(const {a,b,gap,guard} of pairs)worst=max(worst,sweep(a,b,gap,guard,1.131))
+  if(it>=136&&worst<.0005)break
  }
  return cache[key]={wall,standards,elephants,worst}
 }
@@ -109,8 +111,8 @@ export function reconcile(slices,soil){
    if(!space.has(k))space.set(k,[])
    space.get(k).push({x:p.x,z:p.z,r})
  }
- for(const s of [-1,1]){
-   const {wall,standards,elephants}=flank(1,s)
+ for(const s of [-1,1])for(const band of [0,1]){
+   const {wall,standards,elephants}=flank(band,s)
    for(const p of wall)occupy(p,.605)
    for(const p of standards)occupy(p,.328)
    for(const p of elephants)for(let i=-2.37;i<3.9;i+=.4)

@@ -1,7 +1,8 @@
 import * as T from 'three'
 import {shieldFace} from '../boss-contact.mjs'
+import {parryFrame} from './sword-forms.mjs'
 import {talwar} from './talwar.mjs'
-import {strikeFrame,stride,evadePose} from '../boss-strides.mjs'
+import {strikeFrame,stride,evadePose,forwardWeight} from '../boss-strides.mjs'
 
 const v=()=>new T.Vector3()
 
@@ -45,15 +46,17 @@ export function driver(actor,player){
  }
  let current=-1,t=0,fade=0,age=0,data,loop=false,key=0
  const evade={10:Math.PI/2,11:-Math.PI/2,12:Math.PI,13:0}
- let deflect=false,foot=0,slipAngle=null
+ let deflect=false,lift=null,foot=0,slipAngle=null
  function sample(walk){
   if(current===18){player.apply(data.id,t*30,key,age,fade);return}
   const guard=current===3||current===4
   const state={guard,parry:deflect,walk,travel:foot,impact:current===4?age:10}
-  if(evade[current]!=null){
+  if(current===3&&lift!=null&&age<lift+.045){
+    player.apply('0053',parryFrame(age,lift,false),'lift-'+key,age,Math.min(.072,lift*.76))
+  }else if(evade[current]!=null){
     const {clip,frame,drift}=evadePose({yaw:slipAngle,facing:0},age)
     style.carry(clip,frame,key,age,fade,{drift})
-  }else if(current===4&&deflect)style.carry('0053',3.51+Math.min(.253,age)*9.8,key,age,fade,state)
+  }else if(current===4&&deflect)player.apply('0053',3.75+age*30,key,age,fade)
   else{
     if(walk!=null&&!guard){
       const axis=current===6?0:current===7?Math.PI:current===8?-Math.PI/2:Math.PI/2
@@ -63,7 +66,8 @@ export function driver(actor,player){
     style.carry(data.id,t*30,key,age,fade,state)
   }
  }
- function play(id,repeating=false,blend=.12,offset=0,reply=false,heading=null){
+ function play(id,repeating=false,blend=.12,offset=0,reply=false,heading=null,lead=null){
+  lift=lead
   slipAngle=heading??evade[id]
   current=id;data=clipData[id];age=0;fade=blend;loop=repeating;t=offset
   deflect=reply
@@ -108,7 +112,7 @@ export function driver(actor,player){
   const movement=stride(a,Math.max(0,elapsed-dt),elapsed)
   // Respect the same planted distance as the single-opponent moves.
   const space=a.connected?Math.min(a.reach,1.32):a.reach
-  const forward=Math.min(movement.z,Math.max(0,gap-space),a.landed?Infinity:a.measure)
+  const forward=Math.min(movement.z*forwardWeight(a.retreat),Math.max(0,gap-space),a.landed?Infinity:a.measure)
   a.measure-=forward
   return delta.set(movement.x,0,forward).applyQuaternion(root.quaternion)
  }

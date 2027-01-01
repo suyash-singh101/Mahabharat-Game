@@ -193,8 +193,10 @@ export function skin(obj,bridge,refined){
     float lower=smoothstep(1497.,1559.,portRest.y);
     float lowerShade=mix(.53,1.,lower)*mix(.92,1.,smoothstep(15.,57.,portRest.z));
     float faceFront=smoothstep(36.,81.,portRest.z);
-    float plane=dot(normalize(vGowWorldNorm),normalize(vec3(-.44,.68,.75)));
-    float focusLight=.93+.18*plane;
+    // Keep cheek and temple falloff in head space as the actor turns.
+    float templeOcclusion=smoothstep(38.,71.,abs(portRest.x));
+    float hairline=smoothstep(1694.,1720.,portRest.y);
+    float focusLight=1.-.135*templeOcclusion-.155*hairline;
     diffuseColor.rgb*=lowerShade*mix(1.,focusLight,faceFront);
     diffuseColor.rgb*=mix(vec3(.93,.97,1.),vec3(1.,1.02,1.02),faceFront);
     #include <lights_physical_fragment>`)
@@ -291,7 +293,7 @@ function armour(src,bridge){
       float pock=smoothstep(.23,.41,hammer+.22*broad);
       float score=smoothstep(.265,.4,trace)*smoothstep(-.12,.19,broad);
       diffuseColor.rgb*=1.+.33*broad+.25*hammer+.22*fine*resolve-.34*pock+.37*score*resolve;
-      roughnessFactor=clamp(roughnessFactor+.07+.14*broad+.17*hammer+.16*fine*resolve-.22*score*resolve,.19,.67);
+      roughnessFactor=clamp(roughnessFactor+.024+.115*broad+.127*hammer+.14*fine*resolve-.17*score*resolve,.205,.65);
       `}
     `)
   s.fragmentShader=replace(s.fragmentShader,'#include <normal_fragment_maps>',`

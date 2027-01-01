@@ -1,6 +1,7 @@
+import {SurfaceLoader} from '../delivery/surfaces.mjs'
 import * as T from 'three'
 import {ghosts} from './objective.mjs'
-const load=new T.TextureLoader()
+const load=new SurfaceLoader()
 const plate=load.loadAsync('/gow-pipeline-dusk/assets/Akasha/Star.png')
 export const diffraction=plate.then(texture=>{
  texture.name='Nine iris blades • log PSF'
@@ -153,6 +154,9 @@ export function reflections(w,h,sun,psf){
   controls.projection.value.set(p[0],p[5])
   controls.tangent.value.set(x,y)
   controls.gain.value.set(options.star??1.51,options.veil??.94,options.ghosts??.428).multiplyScalar(scale)
+  return draw(renderer,source,depth)
+ }
+ function draw(renderer,source,depth){
   controls.rawHDR.value=source;controls.opaque.value=depth
   const target=renderer.getRenderTarget()
   try{
@@ -167,7 +171,14 @@ export function reflections(w,h,sun,psf){
   }finally{renderer.setRenderTarget(target)}
   return bloom.texture
  }
- return {render,resize,dispose(){
+ return {render,resize,prewarm(renderer,source,depth){
+  if(!psf)return
+  // The first orbit toward the sun should only update the uniforms.
+  controls.projection.value.set(1,1)
+  controls.tangent.value.set(0,0)
+  controls.gain.value.set(0,0,0)
+  draw(renderer,source,depth)
+ },dispose(){
   for(const r of [measure,rays,pair,quad.geometry,ghost.geometry,measured,bloom])r.dispose()
  }}
 }

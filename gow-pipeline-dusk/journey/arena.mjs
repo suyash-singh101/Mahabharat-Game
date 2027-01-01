@@ -2,11 +2,13 @@ import {sites} from '../akasha/hearths.mjs'
 import {clamp,confine} from './math.mjs'
 
 const {abs,hypot,sqrt,max,min}=Math
-// These are the centres of the front rank. Leave space for a shield and
-// one planted stride, including while the file closes between encounters.
-export const ranks={wreck:9.337,vanguard:9.2,chargeLane:8.931,rain:8.59,disarm:8.276,wheel:8.065,
-  drona:7.784,splinter:7.613,gada:7.438,kalikeya:7.251,duel:7.028,fall:6.83}
-export const fightingRadius=id=>Math.round((ranks[id]-1.2)*1000)/1000
+// The longest shockwave has a reach of 4.31 m. Even at the last
+// boundary the audience must read as a separate army, beyond the
+// reach of both the weapon and the camera over the player's shoulder.
+export const apron=5.24
+export const ranks={wreck:17.04,vanguard:16.84,chargeLane:16.59,rain:16.34,disarm:16.19,wheel:16.07,
+  drona:15.96,splinter:15.81,gada:15.68,kalikeya:15.54,duel:15.34,fall:15.19}
+export const fightingRadius=id=>Math.round((ranks[id]-apron)*1000)/1000
 export const openFieldRadius=fightingRadius('vanguard')
 
 export function keepOnField(p,radius=openFieldRadius,destination=null){
@@ -68,4 +70,61 @@ function slideClear(p,bound,destination){
    p.x=along*nx+cross*nz;p.z=along*nz-cross*nx
  }
  return moved
+}
+
+// Find room for the finishing swing around a stationary fighter. Most
+// bouts have a clear line. At a wall, try the nearest open angle. When
+// separated by the wreck, walk around its silhouette before closing.
+export function approachLane(p,h,radius,reach=2.65){
+ const angle=Math.atan2(p.x-h.x,p.z-h.z)
+ const guard=Math.min(.95,hypot(p.x-h.x,p.z-h.z)*.998)
+ const range=(a,b)=>hypot(b.x-a.x,b.z-a.z)
+ const point=(c,a,d)=>({x:c.x+Math.sin(a)*d,z:c.z+Math.cos(a)*d})
+ const inside=q=>hypot(q.x,q.z)<=radius
+ function open(a,b){
+   if(!clearPath(a,b))return false
+   const dx=b.x-a.x,dz=b.z-a.z
+   const u=clamp(((h.x-a.x)*dx+(h.z-a.z)*dz)/max(.000001,dx*dx+dz*dz))
+   return hypot(a.x+u*dx-h.x,a.z+u*dz-h.z)>=guard
+ }
+ const start=point(h,angle,reach)
+ if(inside(start)&&clearPath(h,start)&&open(p,start))return [start]
+ const goals=[]
+ for(let i=0;i<40;i++){
+   const q=point(h,angle+i*Math.PI/20,reach)
+   if(inside(q)&&clearPath(h,q))goals.push(q)
+ }
+ // Circumscribe the expanded fires so chords between neighbours remain
+ // clear. Settle the shortest routes first and prune beyond a clear lane.
+ const marks=[{x:p.x,z:p.z,cost:0}]
+ // At a tangent to the arena boundary the first step can be very short.
+ for(let i=0;i<24;i++){
+   const q=point(p,i*Math.PI/12,.44)
+   if(inside(q)&&open(p,q)){q.cost=range(p,q);q.via=marks[0];marks.push(q)}
+ }
+ const step=Math.PI/10
+ for(const b of barriers)for(let i=0;i<20;i++){
+   const q=point(b,i*step,(b.radius+.012)/Math.cos(step*.5))
+   if(inside(q)&&clearPath(q,q)){q.cost=Infinity;marks.push(q)}
+ }
+ let best=Infinity,origin,goal
+ for(;;){
+   let a
+   for(const m of marks)if(!m.used&&m.cost<best&&(!a||m.cost<a.cost))a=m
+   if(!a)break
+   a.used=true
+   for(const b of goals){
+     const cost=a.cost+range(a,b)
+     if(cost<best&&open(a,b)){origin=a;goal=b;best=cost}
+   }
+   for(const b of marks){
+     if(b.used)continue
+     const cost=a.cost+range(a,b)
+     if(cost<min(b.cost,best)&&open(a,b)){b.cost=cost;b.via=a}
+   }
+ }
+ if(!goal)return []
+ const path=[goal]
+ while(origin.via){path.unshift({x:origin.x,z:origin.z});origin=origin.via}
+ return path
 }

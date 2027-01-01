@@ -1,10 +1,13 @@
+import {yieldTask,sliceBudget} from './loading.mjs'
+import {waitForGPU} from './warmup.mjs'
 // One orthographic light-space cache for the *distant* troops and trees.
 // Their major silhouettes are static. The first ranks, moving feet and
 // weapons are still drawn into the two live shadow cascades every frame.
 import * as T from 'three'
 const layer=7
-export function hostShadows(scene,renderer,stage,terrain,light,fog){
- stage.army.formation.ground()
+export async function hostShadows(scene,renderer,stage,terrain,light,fog){
+ await stage.army.formation.prepareGround()
+ await yieldTask()
  const group=stage.army.formation.host
  const w=Math.min(renderer.capabilities.maxTextureSize,8192)
  const h=Math.round(w*.25)
@@ -58,7 +61,7 @@ export function hostShadows(scene,renderer,stage,terrain,light,fog){
    }
  })
  fog.horizon(uniforms)
- function bake(){
+ function bake(prepare=false){
   const saved=renderer.getRenderTarget(),enabled=renderer.shadowMap.enabled
   const auto=renderer.autoClear,bg=scene.background
   try{
@@ -67,6 +70,13 @@ export function hostShadows(scene,renderer,stage,terrain,light,fog){
    renderer.shadowMap.enabled=false
    renderer.autoClear=false
    renderer.setRenderTarget(target)
+   // Link the distant depth programs asynchronously before the large
+   // shadow draw. Borrow the actual meshes without reparenting them.
+   if(prepare){
+     const batch=new T.Group()
+     batch.children=entries.map(e=>e.o)
+     return renderer.compileAsync(batch,cam,scene)
+   }
    renderer.clear(false,true,false)
    renderer.render(scene,cam)
   }finally{
@@ -77,7 +87,20 @@ export function hostShadows(scene,renderer,stage,terrain,light,fog){
    renderer.setRenderTarget(saved)
   }
  }
+ // Three sorts the full shadow list by depth. Compute the same first-use
+ // bounds in batches so it doesn't skin an entire rank inside render().
+ scene.updateMatrixWorld()
+ const budget=sliceBudget()
+ for(const {o} of entries){
+   const source=o.boundingSphere===undefined?o.geometry:o
+   if(source.boundingSphere===null)source.computeBoundingSphere()
+   if(budget())await yieldTask()
+ }
+ await yieldTask()
+ await bake(true)
+ await waitForGPU(renderer)
  bake()
+ await waitForGPU(renderer)
  return {bake,dispose(){
   for(const {o} of entries)o.layers.disable(layer)
   silhouette.dispose();depth.dispose();target.dispose()
